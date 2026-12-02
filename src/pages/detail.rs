@@ -235,7 +235,8 @@ fn more_menu(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
         .child(dynamic(move || {
             let Some(k) = skill.get() else { return view().into_element() };
             match k.origin() {
-                Origin::Repo(_) => {
+                // Only a GitHub folder is checked, so only it has checks to turn off.
+                Origin::Repo(_) if core::updates::can_check(&k) => {
                     let skip = k.skip_checks;
                     ui::menu_item("Skip update checks", None, skip, move || {
                         store::set_skip_checks(vec![name()], !skip)
@@ -247,7 +248,7 @@ fn more_menu(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                 Origin::Local if k.local => {
                     ui::menu_item("Local skill", None, true, move || store::set_local(&name(), false)).into_element()
                 }
-                Origin::Local => view().into_element(),
+                Origin::Repo(_) | Origin::Local => view().into_element(),
                 Origin::Unknown => {
                     ui::menu_item("Mark as local", None, false, move || store::set_local(&name(), true)).into_element()
                 }

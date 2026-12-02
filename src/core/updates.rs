@@ -119,10 +119,20 @@ pub fn unchecked(skill: &HubSkill) -> Option<Unchecked> {
     }
 }
 
+/// Whether `skill` comes from a GitHub folder the app can check, whether or not its checks
+/// are on: what turning them off or on applies to.
+pub fn can_check(skill: &HubSkill) -> bool {
+    eligible(skill).is_some()
+}
+
 fn checkable(skill: &HubSkill) -> Option<(String, Option<String>, Item)> {
     if skill.skip_checks {
         return None;
     }
+    eligible(skill)
+}
+
+fn eligible(skill: &HubSkill) -> Option<(String, Option<String>, Item)> {
     let source = skill.repo_source()?;
     let item = Item {
         name: skill.name.clone(),
