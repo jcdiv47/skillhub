@@ -111,6 +111,10 @@ pub struct HubSkill {
     pub dir: PathBuf,
     pub description: String,
     pub source: Option<Source>,
+    /// The user marked it as their own: it has no upstream.
+    pub local: bool,
+    /// The user turned off update checks for it.
+    pub skip_checks: bool,
     /// When it was installed or adopted, in milliseconds since 1970.
     pub installed_at: Option<u64>,
     /// How many files it has, and their size in bytes.
@@ -119,13 +123,38 @@ pub struct HubSkill {
     pub problems: Vec<Problem>,
 }
 
+/// Where a skill came from, as far as the hub knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin<'a> {
+    /// A package it can be installed from again: `owner/repo`, or a URL.
+    Repo(&'a str),
+    /// The user's own: marked so, or installed from a folder on this Mac.
+    Local,
+    /// Nothing records where it came from.
+    Unknown,
+}
+
 impl HubSkill {
-    /// The group the list shows it under: its package, or none for a local skill.
+    pub fn origin(&self) -> Origin<'_> {
+        match &self.source {
+            _ if self.local => Origin::Local,
+            Some(s) if s.kind == "local" => Origin::Local,
+            Some(s) => Origin::Repo(&s.package),
+            None => Origin::Unknown,
+        }
+    }
+
+    /// The package it came from, when it came from one: the group the list shows it under.
     pub fn group(&self) -> Option<&str> {
-        self.source
-            .as_ref()
-            .filter(|s| s.kind != "local")
-            .map(|s| s.package.as_str())
+        match self.origin() {
+            Origin::Repo(package) => Some(package),
+            _ => None,
+        }
+    }
+
+    /// Its source, when it has one it can be installed from again.
+    pub fn repo_source(&self) -> Option<&Source> {
+        self.group().and(self.source.as_ref())
     }
 }
 

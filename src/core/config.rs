@@ -37,6 +37,16 @@ pub struct Record {
     pub installed_at: Option<u64>,
     /// The source of an adopted skill, found in the lock file beside it.
     pub source: Option<RecordSource>,
+    /// The user's own skill: it has no upstream, so it is never checked for updates.
+    #[serde(skip_serializing_if = "is_false")]
+    pub local: bool,
+    /// Updates aren't checked for it: it keeps the version it has until updated by hand.
+    #[serde(skip_serializing_if = "is_false")]
+    pub skip_checks: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

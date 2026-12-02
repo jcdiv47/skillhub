@@ -66,7 +66,8 @@ pub fn scan(places: &Places) -> Snapshot {
 
     let mut skills = read_store(&store, &lock, &global_lock, &config);
     skills.sort_by(|a, b| {
-        (a.group().is_none(), a.group(), &a.name).cmp(&(b.group().is_none(), b.group(), &b.name))
+        // Packages by name, then local skills, then the ones of no known source.
+        (a.origin(), &a.name).cmp(&(b.origin(), &b.name))
     });
 
     let mut targets: Vec<Target> = Agent::ALL
@@ -185,6 +186,8 @@ fn read_store(
             dir: path,
             description,
             source,
+            local: record.is_some_and(|r| r.local),
+            skip_checks: record.is_some_and(|r| r.skip_checks),
             installed_at,
             files,
             bytes,

@@ -536,3 +536,62 @@ fn edits_at_once_keep_each_others_changes_and_never_replace_an_unreadable_file()
     assert!(Config::edit(&hub, |c| c.projects.clear()).is_err());
     assert_eq!(fs::read_to_string(hub.join("skillhub.json")).unwrap(), "{ not json");
 }
+
+#[test]
+fn local_skills_and_skipped_checks_are_not_checked_and_say_why() {
+    let t = Temp::new("unchecked");
+    let p = places(&t);
+    fs::create_dir_all(p.home.join(".agents")).unwrap();
+    fs::write(
+        p.home.join(".agents/.skill-lock.json"),
+        r#"{"version":3,"skills":{"ego":{"source":"c/e","sourceType":"github","skillPath":"skills/ego/SKILL.md"},"tdd":{"source":"m/s","sourceType":"github","skillPath":"skills/tdd/SKILL.md"},"gitty":{"source":"https://example.com/x.git","sourceType":"git"}}}"#,
+    )
+    .unwrap();
+    for name in ["ego", "tdd", "gitty", "mine", "who"] {
+        skill(&p.store(), name, "x");
+    }
+    ops::set_local(&p, "mine", true).unwrap();
+    ops::set_skip_checks(&p, "tdd", true).unwrap();
+    Config::edit(&p.hub, |c| {
+        c.found = vec![
+            Update { skill: "tdd".into(), repo: "m/s".into(), from: None, to: "a".into() },
+            Update { skill: "ego".into(), repo: "c/e".into(), from: None, to: "b".into() },
+        ];
+    })
+    .unwrap();
+
+    let s = scan(&p);
+    let why = |n: &str| updates::unchecked(s.skill(n).unwrap());
+    assert_eq!(why("ego"), None);
+    assert_eq!(why("tdd"), Some(updates::Unchecked::Off));
+    assert_eq!(why("gitty"), Some(updates::Unchecked::NotGitHub));
+    assert_eq!(why("mine"), Some(updates::Unchecked::Local));
+    assert_eq!(why("who"), Some(updates::Unchecked::NoSource));
+    let checked: Vec<String> =
+        updates::checks(&s).into_iter().flat_map(|c| c.skills).map(|i| i.name).collect();
+    assert_eq!(checked, vec!["ego".to_owned()]);
+    // Turning checks off drops the update found for it.
+    let pending = updates::still_pending(Config::load(&p.hub).found, &s);
+    assert_eq!(pending.iter().map(|u| u.skill.as_str()).collect::<Vec<_>>(), vec!["ego"]);
+
+    // The list shows packages, then local skills, then the ones of no source.
+    let order: Vec<&str> = s.skills.iter().map(|k| k.name.as_str()).collect();
+    assert_eq!(order, vec!["ego", "gitty", "tdd", "mine", "who"]);
+
+    // A source set later says it isn't local any more.
+    let src = Source {
+        package: "me/mine".into(),
+        kind: "github".into(),
+        skill_path: Some("mine/SKILL.md".into()),
+        commit: None,
+        git_ref: None,
+        folder_hash: None,
+    };
+    ops::set_source(&p, "mine", &src).unwrap();
+    assert_eq!(updates::unchecked(scan(&p).skill("mine").unwrap()), None);
+
+    // Unset flags stay out of the file.
+    ops::set_skip_checks(&p, "tdd", false).unwrap();
+    let text = fs::read_to_string(p.hub.join("skillhub.json")).unwrap();
+    assert!(!text.contains("skipChecks") && !text.contains("\"local\""), "{text}");
+}

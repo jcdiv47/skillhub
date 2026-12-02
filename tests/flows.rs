@@ -80,14 +80,19 @@ fn the_library_shows_the_hub_and_the_selected_skill() -> Result<(), String> {
     let f = Fixture::new("library");
     let mut app = f.start();
     app.wait_for("mattpocock/skills")?;
-    app.wait_for("Local, no source")?;
+    app.wait_for("No source")?;
     app.press("text:tdd")?;
     app.wait_for("Test first, in small steps.")?;
     app.wait_for("The body of tdd.")?;
     app.press("text:grill-me")?;
     app.wait_for("text:A relentless interview.")?;
     app.wait_for("The body of grill-me.")?;
+    app.wait_for("Where is this skill from?")?;
     app.wait_for("role:button[Set source…]")?;
+    // Marking it local moves it to its own group, and the question goes.
+    app.press("role:button[Mark as local]")?;
+    app.wait_for_gone("Where is this skill from?", std::time::Duration::from_secs(5))?;
+    app.wait_for("text:Local")?;
     Ok(())
 }
 

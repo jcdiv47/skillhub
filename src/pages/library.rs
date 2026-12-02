@@ -7,6 +7,7 @@ use nsh_base::theme;
 use nsh_core::{element::Position, prelude::*};
 
 use super::{add, detail};
+use crate::core::Origin;
 use crate::shell::BAR;
 use crate::store;
 use crate::ui::{self, Icon, Tone, Type, Variant, icon, theme as t};
@@ -28,6 +29,8 @@ enum Row {
         links: usize,
         update: bool,
         problem: bool,
+        /// Its update checks are off.
+        paused: bool,
     },
 }
 
@@ -79,21 +82,23 @@ fn list_pane() -> impl IntoElement {
         let mut out = Vec::new();
         let mut i = 0;
         while i < s.skills.len() {
-            let group = s.skills[i].group().map(str::to_owned);
-            let members: Vec<&crate::core::HubSkill> = s.skills[i..]
-                .iter()
-                .take_while(|k| k.group().map(str::to_owned) == group)
-                .collect();
+            let origin = s.skills[i].origin();
+            let members: Vec<&crate::core::HubSkill> =
+                s.skills[i..].iter().take_while(|k| k.origin() == origin).collect();
             i += members.len();
             let shown: Vec<&&crate::core::HubSkill> = members.iter().filter(|k| matches(k)).collect();
             if shown.is_empty() {
                 continue;
             }
-            let key = group.clone().unwrap_or_else(|| "local".into());
+            let (key, label) = match origin {
+                Origin::Repo(package) => (package.to_owned(), package.to_owned()),
+                Origin::Local => ("local".to_owned(), "Local".to_owned()),
+                Origin::Unknown => ("unknown".to_owned(), "No source".to_owned()),
+            };
             let folded = collapsed.0.contains(&key) && q.is_empty();
             out.push(Row::Header {
-                label: group.clone().unwrap_or_else(|| "Local, no source".into()).into(),
-                mono: group.is_some(),
+                label: label.into(),
+                mono: matches!(origin, Origin::Repo(_)),
                 count: shown.len(),
                 collapsed: folded,
                 updates: shown.iter().any(|k| updates.found.iter().any(|u| u.skill == k.name)),
@@ -109,6 +114,7 @@ fn list_pane() -> impl IntoElement {
                     links: s.links_of(&k.name),
                     update: updates.found.iter().any(|u| u.skill == k.name),
                     problem: !k.problems.is_empty(),
+                    paused: k.skip_checks && k.group().is_some(),
                 });
             }
         }
@@ -247,8 +253,10 @@ fn header_row(row: Memo<Option<Row>>) -> impl IntoElement {
 
 fn skill_row(row: Memo<Option<Row>>) -> impl IntoElement {
     let field = move || match row.get() {
-        Some(Row::Skill { name, description, links, update, problem }) => (name, description, links, update, problem),
-        _ => (SharedString::default(), SharedString::default(), 0, false, false),
+        Some(Row::Skill { name, description, links, update, problem, paused }) => {
+            (name, description, links, update, problem, paused)
+        }
+        _ => (SharedString::default(), SharedString::default(), 0, false, false, false),
     };
     let selected = move || store::selected_skill().as_deref() == Some(field().0.as_ref());
     ui::row(selected, move || store::select_skill(Some(field().0.to_string())))
@@ -283,11 +291,13 @@ fn skill_row(row: Memo<Option<Row>>) -> impl IntoElement {
                 .w(px(8.0))
                 .items_center()
                 .child(dynamic(move || {
-                    let (_, _, _, update, problem) = field();
+                    let (_, _, _, update, problem, paused) = field();
                     if problem {
                         ui::dot(Tone::Danger).into_element()
                     } else if update {
                         ui::dot(Tone::Warning).into_element()
+                    } else if paused {
+                        icon(Icon::Pause, 8.0).faint().into_element()
                     } else {
                         view().into_element()
                     }
