@@ -37,23 +37,30 @@ pub fn edit(dir: &Path, app: Option<&'static str>) {
 }
 
 pub fn document(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
-    // Read again when the skill's files change (after editing them in the editor and ⌘R).
-    let version = move || skill.get().map(|k| (k.dir, k.files, k.bytes));
-    let tree = resource(version, |(dir, ..): (PathBuf, usize, u64), _| async move {
+    // Read again on each read of the hub (⌘R after editing in the editor): a new scan is a new
+    // value, even when the files' count and size stay the same.
+    let read = move || store::snapshot().map(|s| std::rc::Rc::as_ptr(&s) as usize);
+    let version = move || Some((skill.get()?.dir, read()?));
+    let tree = resource(version, |(dir, _): (PathBuf, usize), _| async move {
         blocking(move || core_files::list(&dir)).await.map_err(|e| e.to_string())
     });
     let entries = computed(move || tree.get().unwrap_or_default());
     let dir = move || skill.get_untracked().map(|k| k.dir);
-    let file = move || Some((skill.get()?.dir.join(shown()), skill.get()?.bytes));
-    let contents = resource(file, |(path, _): (PathBuf, u64), _| async move {
-        blocking(move || core_files::read(&path)).await.map_err(|e| e.to_string())
+    let file = move || Some((skill.get()?.dir.join(shown()), read()?));
+    // The contents carry their path: while another file loads, the last one's stays the value,
+    // and is not shown under the new tab.
+    let contents = resource(file, |(path, _): (PathBuf, usize), _| async move {
+        let read = path.clone();
+        blocking(move || core_files::read(&read)).await.map(|c| (path, c)).map_err(|e| e.to_string())
     });
 
     view()
         .child(bar(entries, dir))
         .child(dynamic(move || {
             let name = shown();
-            match contents.get() {
+            let want = skill.get().map(|k| k.dir.join(&name));
+            let loaded = contents.get().filter(|(path, _)| Some(path) == want.as_ref()).map(|(_, c)| c);
+            match loaded {
                 None if contents.loading() => note("Reading…").into_element(),
                 None => note(contents.error().unwrap_or_default()).into_element(),
                 Some(Contents::Text(body)) if core_files::language(&name) == "markdown" => {

@@ -103,9 +103,13 @@ fn a_skills_few_files_are_tabs_and_read_in_place() -> Result<(), String> {
     app.wait_for("The body of tdd.")?;
     app.press("label:deep-modules.md")?;
     app.wait_for("Hide the complexity.")?;
+    // Edited elsewhere to the same size: ⌘R still shows the new text.
+    fs::write(tdd.join("deep-modules.md"), "# Deep modules\n\nShow the simplicity.\n").unwrap();
+    app.press_key("cmd+r")?;
+    app.wait_for("Show the simplicity.")?;
     app.press("label:scripts/watch.sh")?;
     app.wait_for("label:scripts/watch.sh")?;
-    app.wait_for_gone("Hide the complexity.", SOON)?;
+    app.wait_for_gone("Show the simplicity.", SOON)?;
     Ok(())
 }
 

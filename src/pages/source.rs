@@ -42,12 +42,20 @@ fn source_content() -> impl IntoElement {
             return;
         }
         error.set(None);
+        // The check may end after this dialog closed (and another opened): it answers only
+        // while this dialog lives.
         store::set_source(
             &n.get_untracked(),
             &repo.get_untracked(),
             &folder.get_untracked(),
-            move |e| error.set(Some(e)),
-            close,
+            move |e| {
+                error.try_set(Some(e));
+            },
+            move || {
+                if error.try_get().is_some() {
+                    close();
+                }
+            },
         );
     };
 

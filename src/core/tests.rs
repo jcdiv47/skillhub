@@ -446,6 +446,35 @@ fn setting_a_source_drops_a_lock_entry_for_another_package() {
 }
 
 #[test]
+fn setting_another_folder_of_the_same_package_drops_its_lock_entry_and_found_update() {
+    let t = Temp::new("setfolder");
+    let p = places(&t);
+    skill(&p.store(), "tdd", "x");
+    fs::write(
+        p.hub.join("skills-lock.json"),
+        r#"{"version":2,"skills":{"tdd":{"source":"o/r","sourceType":"github","skillPath":"skills/tdd/SKILL.md"}}}"#,
+    )
+    .unwrap();
+    config::Config::edit(&p.hub, |c| {
+        c.found = vec![Update { skill: "tdd".into(), repo: "o/r".into(), from: None, to: "abc".into() }];
+    })
+    .unwrap();
+    let source = Source {
+        package: "o/r".into(),
+        kind: "github".into(),
+        skill_path: Some("other/tdd/SKILL.md".into()),
+        commit: None,
+        git_ref: None,
+        folder_hash: None,
+    };
+    ops::set_source(&p, "tdd", &source).unwrap();
+    let s = scan(&p);
+    let src = s.skill("tdd").unwrap().source.as_ref().unwrap();
+    assert_eq!(src.skill_dir().as_deref(), Some("other/tdd"));
+    assert!(config::Config::load(&p.hub).found.is_empty(), "the old check's update is gone");
+}
+
+#[test]
 fn reads_a_repository_as_owner_repo_or_url() {
     let r = |s: &str| updates::parse_repo(s);
     assert_eq!(r("me/skills").unwrap(), ("me/skills".into(), None));

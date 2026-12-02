@@ -677,7 +677,11 @@ pub fn set_source(
             folder_hash: None,
         };
         let (p, n) = (places(), name.clone());
-        let saved = blocking(move || ops::set_source(&p, &n, &source).map_err(|e| e.to_string())).await;
+        let saved = blocking(move || {
+            let _one = one_hub_job();
+            ops::set_source(&p, &n, &source).map_err(|e| e.to_string())
+        })
+        .await;
         set_busy(&key, false);
         match saved.map_err(|e| e.to_string()).and_then(|r| r) {
             Ok(()) => {
