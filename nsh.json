@@ -1,0 +1,20 @@
+{
+  "name": "SkillHub",
+  "id": "dev.skillhub.app",
+  "version": "0.3.0",
+  "build": 3,
+  "icon": "resources/icon.png",
+  "appearance": "system",
+  "theme": "theme.json",
+  "rust": ".",
+  "root": "App",
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "api.github.com"
+      ]
+    },
+    "application": true,
+    "windows": true
+  }
+}
