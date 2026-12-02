@@ -226,8 +226,32 @@ pub fn set_source(places: &Places, skill: &str, source: &Source) -> io::Result<(
         set_lock_entry(&places.hub, skill, None)?;
     }
     Config::edit(&places.hub, |c| {
-        c.skills.entry(skill.to_owned()).or_default().source = Some(RecordSource::from(source));
+        let record = c.skills.entry(skill.to_owned()).or_default();
+        record.source = Some(RecordSource::from(source));
+        // A source given says it isn't the user's own.
+        record.local = false;
         c.found.retain(|u| u.skill != skill);
+    })
+}
+
+/// Marks a skill as the user's own, or not. A local skill is never checked for updates.
+pub fn set_local(places: &Places, skill: &str, local: bool) -> io::Result<()> {
+    Config::edit(&places.hub, |c| {
+        c.skills.entry(skill.to_owned()).or_default().local = local;
+        if local {
+            c.found.retain(|u| u.skill != skill);
+        }
+    })
+}
+
+/// Turns a skill's update checks off, or back on. With them off, an update found for it no
+/// longer applies.
+pub fn set_skip_checks(places: &Places, skill: &str, skip: bool) -> io::Result<()> {
+    Config::edit(&places.hub, |c| {
+        c.skills.entry(skill.to_owned()).or_default().skip_checks = skip;
+        if skip {
+            c.found.retain(|u| u.skill != skill);
+        }
     })
 }
 

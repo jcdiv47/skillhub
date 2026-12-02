@@ -582,7 +582,7 @@ pub fn check_updates() {
 /// again.
 pub fn update(skill: &str) {
     let Some(s) = snapshot_now() else { return };
-    let Some(source) = s.skill(skill).and_then(|k| k.source.clone()) else {
+    let Some(source) = s.skill(skill).and_then(|k| k.repo_source().cloned()) else {
         notify(format!("{skill} has no source to update from."), Tone::Danger);
         return;
     };
@@ -694,6 +694,52 @@ pub fn set_source(
             Err(e) => on_error(e),
         }
     });
+}
+
+/// Marks a skill as the user's own (never checked for updates), or not.
+pub fn set_local(skill: &str, local: bool) {
+    let name = skill.to_owned();
+    work(
+        format!("local:{skill}"),
+        {
+            let name = name.clone();
+            move |p| {
+                let _one = one_hub_job();
+                ops::set_local(&p, &name, local).map_err(|e| e.to_string())
+            }
+        },
+        move |_| {
+            if local {
+                updates_state().update(|u| u.found.retain(|x| x.skill != name));
+                notify(format!("{name} is now local: it won't be checked for updates."), Tone::Primary);
+            } else {
+                notify(format!("{name} is no longer marked local."), Tone::Primary);
+            }
+        },
+    );
+}
+
+/// Turns update checks off for `skills`, or back on; turning them on checks again.
+pub fn set_skip_checks(skills: Vec<String>, skip: bool) {
+    let key = format!("checks:{}", skills.join(","));
+    let names = skills.clone();
+    work(
+        key,
+        move |p| {
+            let _one = one_hub_job();
+            for name in &skills {
+                ops::set_skip_checks(&p, name, skip).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        },
+        move |_| {
+            if skip {
+                updates_state().update(|u| u.found.retain(|x| !names.contains(&x.skill)));
+            } else {
+                reload_then(check_updates);
+            }
+        },
+    );
 }
 
 /// Puts a skill back as it was before an update.

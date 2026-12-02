@@ -32,6 +32,10 @@ pub enum Icon {
     Undo,
     X,
     Command,
+    Pause,
+    Laptop,
+    Question,
+    Unknown,
 }
 
 impl Icon {
@@ -64,6 +68,10 @@ impl Icon {
             Icon::Undo => r#"<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>"#,
             Icon::X => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
             Icon::Command => r#"<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>"#,
+            Icon::Pause => r#"<path d="M9 5v14"/><path d="M15 5v14"/>"#,
+            Icon::Laptop => r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/>"#,
+            Icon::Question => r#"<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7"/><path d="M12 17h.01"/>"#,
+            Icon::Unknown => r#"<circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/>"#,
         }
     }
 

@@ -7,10 +7,10 @@ use nsh_base::{menu, theme};
 use nsh_core::prelude::*;
 
 use super::document;
-use crate::core::{self, HubSkill};
+use crate::core::{self, HubSkill, Origin};
 use crate::shell::{BAR, day};
 use crate::store;
-use crate::ui::{self, ChipState, Icon, Tone, Type, Variant, icon, theme as t};
+use crate::ui::{self, ChipState, Icon, Type, Variant, icon, theme as t};
 
 /// The skill the detail shows: the selected one, else the first.
 pub fn shown_skill() -> Option<HubSkill> {
@@ -72,6 +72,7 @@ fn skill_pane(name: String) -> View {
                     .gap_5()
                     .child(header(skill))
                     .child(update_notice(name))
+                    .child(source_notice(skill))
                     .child(problems(skill))
                     .child(links_row(skill))
                     .child(document::document(skill)),
@@ -217,7 +218,7 @@ fn more_menu(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
         .child(
             ui::menu_item("Copy install command", None, false, move || {
                 if let Some(k) = skill.get_untracked()
-                    && let Some(s) = k.source.as_ref().filter(|s| s.kind != "local")
+                    && let Some(s) = k.repo_source()
                 {
                     store::copy(s.command(&k.name), "the command");
                 }
@@ -228,14 +229,38 @@ fn more_menu(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
             ui::menu_item("Reinstall", None, false, move || store::update(&name()))
                 .disabled(move || !has_source(skill) || store::busy(&format!("update:{}", name()))),
         )
+        .child(ui::separator())
         .child(ui::menu_item("Set source…", None, false, move || super::source::open_source(&name())))
+        // What it offers depends on where the skill came from, so it follows the skill.
+        .child(dynamic(move || {
+            let Some(k) = skill.get() else { return view().into_element() };
+            match k.origin() {
+                // Only a GitHub folder is checked, so only it has checks to turn off.
+                Origin::Repo(_) if core::updates::can_check(&k) => {
+                    let skip = k.skip_checks;
+                    ui::menu_item("Skip update checks", None, skip, move || {
+                        store::set_skip_checks(vec![name()], !skip)
+                    })
+                    .into_element()
+                }
+                // Marked by the user, so the user can take it back; a skill installed from a
+                // folder is local by its source.
+                Origin::Local if k.local => {
+                    ui::menu_item("Local skill", None, true, move || store::set_local(&name(), false)).into_element()
+                }
+                Origin::Repo(_) | Origin::Local => view().into_element(),
+                Origin::Unknown => {
+                    ui::menu_item("Mark as local", None, false, move || store::set_local(&name(), true)).into_element()
+                }
+            }
+        }))
         .child(ui::separator())
         .child(ui::danger_menu_item("Move to Trash…", move || store::remove_skill(&name())))
 }
 
 /// Whether the skill came from a repository it can be installed from again.
 fn has_source(skill: Memo<Option<HubSkill>>) -> bool {
-    skill.get().and_then(|k| k.source).is_some_and(|s| s.kind != "local")
+    skill.get().is_some_and(|k| k.repo_source().is_some())
 }
 
 fn header(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
@@ -270,26 +295,45 @@ fn provenance(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
         .items_center()
         .gap_3()
         .pt_1()
-        .child(dynamic(move || match k().and_then(|k| k.source) {
-            Some(src) if src.kind != "local" => view()
-                .flex_row()
-                .items_center()
-                .gap_1p5()
-                .child(icon(Icon::Branch, 14.0).muted())
-                .child(text(src.package.clone()).small().mono())
-                .child(src.short_commit().map(|c| text(c.to_owned()).small().mono().muted()))
-                .into_element(),
-            _ => {
-                let name = k().map(|k| k.name).unwrap_or_default();
-                view()
+        .child(dynamic(move || {
+            let Some(k) = k() else { return view().into_element() };
+            match k.origin() {
+                Origin::Repo(package) => view()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .child(ui::tag(Tone::Neutral, "Local"))
-                    .child(ui::button(Variant::Ghost, ui::Size::Sm, None, "Set source…", move || {
-                        super::source::open_source(&name)
+                    .gap_1p5()
+                    .child(icon(Icon::Branch, 14.0).muted())
+                    .child(text(package.to_owned()).small().mono())
+                    .child(k.source.as_ref().and_then(|s| s.short_commit()).map(|c| text(c.to_owned()).small().mono().muted()))
+                    .child(k.skip_checks.then(|| {
+                        view().pl_1p5().child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .h(px(20.0))
+                                .px(px(7.0))
+                                .rounded_full()
+                                .bg(move || theme().muted)
+                                .child(icon(Icon::Pause, 11.0).muted())
+                                .child(text("Update checks off").small().medium().muted()),
+                        )
                     }))
-                    .into_element()
+                    .into_element(),
+                Origin::Local => view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(icon(Icon::Laptop, 14.0).muted())
+                    .child(text("Local").small())
+                    .into_element(),
+                Origin::Unknown => view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(icon(Icon::Unknown, 14.0).faint())
+                    .child(text("No source").small().muted())
+                    .into_element(),
             }
         }))
         .child(text("·").small().faint())
@@ -340,6 +384,46 @@ fn update_notice(name: SharedString) -> impl IntoElement {
                 )
                 .disabled(busy),
             )
+    })
+}
+
+/// For a skill nothing records the source of: where is it from? Its own, or a GitHub folder.
+fn source_notice(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
+    let unknown = computed(move || skill.get().is_some_and(|k| k.origin() == Origin::Unknown));
+    let name = move || skill.get_untracked().map(|k| k.name).unwrap_or_default();
+    when(move || unknown.get(), move || {
+        let busy = move || store::busy(&format!("local:{}", name()));
+        view()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .py(px(10.0))
+            .pl(px(14.0))
+            .pr(px(10.0))
+            .rounded(move || theme().radius)
+            .border_1()
+            .border_color(move || theme().border)
+            .bg(t::code)
+            .child(icon(Icon::Question, 16.0).muted())
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap_0p5()
+                    .child(text("Where is this skill from?").body().medium())
+                    .child(
+                        text("SkillHub can't check it for updates. Wrote it yourself? Mark it local.")
+                            .small()
+                            .muted(),
+                    ),
+            )
+            .child(
+                ui::button(Variant::Default, ui::Size::Md, None, "Mark as local", move || store::set_local(&name(), true))
+                    .disabled(busy),
+            )
+            .child(ui::button(Variant::Default, ui::Size::Md, None, "Set source…", move || {
+                super::source::open_source(&name())
+            }))
     })
 }
 

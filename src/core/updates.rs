@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-use super::{HubSkill, Snapshot};
+use super::{HubSkill, Origin, Snapshot};
 
 /// A skill with a new version upstream.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,14 +26,15 @@ pub struct Update {
     pub to: String,
 }
 
-/// The updates found last time that still apply: the skill is still in the hub, and hasn't
-/// reached the version found.
+/// The updates found last time that still apply: the skill is still in the hub, still checked,
+/// and hasn't reached the version found.
 pub fn still_pending(found: Vec<Update>, snapshot: &Snapshot) -> Vec<Update> {
     found
         .into_iter()
         .filter(|u| {
             snapshot.skill(&u.skill).is_some_and(|k| {
-                k.source.as_ref().and_then(|s| s.folder_hash.as_deref()) != Some(u.to.as_str())
+                is_checkable(k)
+                    && k.source.as_ref().and_then(|s| s.folder_hash.as_deref()) != Some(u.to.as_str())
             })
         })
         .collect()
@@ -88,13 +89,51 @@ pub fn checks(snapshot: &Snapshot) -> Vec<Check> {
     out
 }
 
-/// Whether a skill can be checked: it came from GitHub, and the lock says where in the repo.
+/// Whether a skill is checked: it came from GitHub, the lock says where in the repo, and the
+/// user hasn't turned its checks off.
 pub fn is_checkable(skill: &HubSkill) -> bool {
     checkable(skill).is_some()
 }
 
+/// Why a skill isn't checked for updates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unchecked {
+    /// Nothing records where it came from: the user should say.
+    NoSource,
+    /// Its source isn't a GitHub folder the app can check.
+    NotGitHub,
+    /// The user turned its checks off.
+    Off,
+    /// The user's own skill, with no upstream.
+    Local,
+}
+
+/// Why `skill` isn't checked; none when it is.
+pub fn unchecked(skill: &HubSkill) -> Option<Unchecked> {
+    match skill.origin() {
+        Origin::Local => Some(Unchecked::Local),
+        Origin::Unknown => Some(Unchecked::NoSource),
+        Origin::Repo(_) if skill.skip_checks => Some(Unchecked::Off),
+        Origin::Repo(_) if !is_checkable(skill) => Some(Unchecked::NotGitHub),
+        Origin::Repo(_) => None,
+    }
+}
+
+/// Whether `skill` comes from a GitHub folder the app can check, whether or not its checks
+/// are on: what turning them off or on applies to.
+pub fn can_check(skill: &HubSkill) -> bool {
+    eligible(skill).is_some()
+}
+
 fn checkable(skill: &HubSkill) -> Option<(String, Option<String>, Item)> {
-    let source = skill.source.as_ref()?;
+    if skill.skip_checks {
+        return None;
+    }
+    eligible(skill)
+}
+
+fn eligible(skill: &HubSkill) -> Option<(String, Option<String>, Item)> {
+    let source = skill.repo_source()?;
     let item = Item {
         name: skill.name.clone(),
         dir: source.skill_dir()?,
