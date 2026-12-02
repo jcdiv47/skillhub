@@ -322,6 +322,50 @@ fn lists_skill_md_first_then_folders() {
 }
 
 #[test]
+fn the_tree_joins_folders_that_hold_only_a_folder() {
+    let t = Temp::new("compact-tree");
+    skill(&t.0, "s", "x");
+    let s = t.0.join("s");
+    fs::create_dir_all(s.join("references/patterns/test-doubles")).unwrap();
+    fs::write(s.join("references/glossary.md"), "g").unwrap();
+    fs::write(s.join("references/patterns/test-doubles/fakes.md"), "f").unwrap();
+    fs::write(s.join("references/patterns/test-doubles/spies.md"), "s").unwrap();
+    fs::create_dir_all(s.join("scripts/lib")).unwrap();
+    fs::write(s.join("scripts/lib/run.ts"), "r").unwrap();
+    let rows: Vec<(String, usize, bool)> = files::tree(&files::list(&s))
+        .into_iter()
+        .map(|r| (r.label, r.depth, r.is_dir))
+        .collect();
+    let want: Vec<(String, usize, bool)> = [
+        ("SKILL.md", 0, false),
+        ("references", 0, true),
+        ("patterns / test-doubles", 1, true),
+        ("fakes.md", 2, false),
+        ("spies.md", 2, false),
+        ("glossary.md", 1, false),
+        ("scripts / lib", 0, true),
+        ("run.ts", 1, false),
+    ]
+    .into_iter()
+    .map(|(l, d, dir)| (l.to_owned(), d, dir))
+    .collect();
+    assert_eq!(rows, want);
+}
+
+#[test]
+fn a_few_short_files_fit_as_tabs() {
+    let entry = |rel: &str| files::FileEntry { rel: rel.into(), path: rel.into(), depth: 0, is_dir: false };
+    let few = [entry("SKILL.md"), entry("deep-modules.md"), entry("scripts/watch.sh")];
+    assert!(files::fits_as_tabs(&few.iter().collect::<Vec<_>>()));
+    let many: Vec<_> = (0..5).map(|i| entry(&format!("f{i}.md"))).collect();
+    assert!(!files::fits_as_tabs(&many.iter().collect::<Vec<_>>()));
+    let deep = [entry("SKILL.md"), entry("references/patterns/test-doubles/fakes-vs-mocks.md")];
+    assert!(!files::fits_as_tabs(&deep.iter().collect::<Vec<_>>()));
+    assert_eq!(files::split_path("a/b/c.md"), ("a/b/", "c.md"));
+    assert_eq!(files::split_path("SKILL.md"), ("", "SKILL.md"));
+}
+
+#[test]
 fn a_skill_that_left_the_hub_leaves_no_source_behind() {
     let t = Temp::new("forget");
     let p = places(&t);

@@ -80,6 +80,85 @@ pub fn menu_item(
         .child(shortcut.map(|k| text(key_label(k)).small().opacity(0.6)))
 }
 
+/// A menu item that destroys something ("Move to Trash…"): the destructive color, filled with
+/// it under the pointer and the keyboard. Put it last, after a separator.
+pub fn danger_menu_item(label: impl Into<SharedString>, on_select: impl Fn() + 'static) -> MenuItemElement {
+    base_menu_item()
+        .on_select(on_select)
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .h(px(28.0))
+        .px_2()
+        .rounded(move || theme().radius)
+        .text_color(move || theme().destructive)
+        .hover(|s| s.bg(move || theme().destructive).text_color(t::destructive_foreground))
+        .focus(|s| s.bg(move || theme().destructive).text_color(t::destructive_foreground))
+        .child(view().w(px(14.0)).items_center().child(icon(Icon::Trash, 13.0)))
+        .child(text(label.into()).body().flex_1())
+}
+
+/// A small heading over a group of a menu's items. Not an item: the keys pass over it.
+pub fn menu_header(label: &'static str) -> impl IntoElement {
+    view().px_2().pt_1p5().pb_1().child(text(label).caption().medium().faint())
+}
+
+/// A file of a tree in a menu: indented `depth` steps, its name cut in the middle when long.
+/// The file shown is marked with the accent.
+pub fn tree_item(
+    label: impl Into<SharedString>,
+    depth: usize,
+    current: bool,
+    on_select: impl Fn() + 'static,
+) -> MenuItemElement {
+    let label: SharedString = label.into();
+    base_menu_item()
+        .on_select(on_select)
+        .accessibility_label(label.clone())
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .h(px(26.0))
+        .pl(px(8.0 + 14.0 * depth as f32))
+        .pr_2()
+        .rounded(t::radius_sm)
+        .text_color(move || theme().foreground)
+        .bg(move || if current { t::primary_soft() } else { theme().popover.opacity(0.0) })
+        .hover(|s| s.bg(move || theme().primary).text_color(move || theme().primary_foreground))
+        .focus(|s| s.bg(move || theme().primary).text_color(move || theme().primary_foreground))
+        .child(icon(Icon::File, 14.0).opacity(0.7))
+        .child(
+            text(label)
+                .body()
+                .font_weight(if current { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .flex_1()
+                .min_w(px(0.0))
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Middle),
+        )
+}
+
+/// A folder of a tree in a menu: not an item, a label over the files indented under it.
+pub fn tree_folder(label: impl Into<SharedString>, depth: usize) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .h(px(26.0))
+        .pl(px(8.0 + 14.0 * depth as f32))
+        .pr_2()
+        .child(icon(Icon::Folder, 14.0).faint())
+        .child(
+            text(label.into())
+                .body()
+                .muted()
+                .flex_1()
+                .min_w(px(0.0))
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Middle),
+        )
+}
+
 /// A line between groups of a menu.
 pub fn separator() -> impl IntoElement {
     view()

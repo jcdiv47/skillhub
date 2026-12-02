@@ -2,7 +2,7 @@
 
 pub mod add;
 pub mod detail;
-pub mod files;
+pub mod document;
 pub mod library;
 pub mod matrix;
 pub mod palette;

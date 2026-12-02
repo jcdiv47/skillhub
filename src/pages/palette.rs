@@ -37,7 +37,7 @@ fn items() -> Vec<CommandItem> {
     out.push(CommandItem::new("act:reload", "Read the hub again").group("Actions").shortcut("mod+r"));
 
     if let Some(name) = untracked(store::selected_skill).or_else(|| s.skills.first().map(|k| k.name.clone())) {
-        out.push(CommandItem::new("act:open", format!("Open {name} in the editor")).group("This skill").shortcut("mod+o"));
+        out.push(CommandItem::new("act:open", format!("Edit {name} in the editor")).group("This skill").shortcut("mod+o"));
         if untracked(|| store::update_for(&name)).is_some() {
             out.push(CommandItem::new(format!("update:{name}"), format!("Update {name}")).group("This skill"));
         }
@@ -72,13 +72,7 @@ fn run(id: &str) {
         "act:matrix" => store::go(Page::Matrix),
         "act:project" => store::add_project(),
         "act:reload" => store::reload(),
-        "act:open" => {
-            let s = store::snapshot_now();
-            let name = store::selected_skill().or_else(|| s.as_ref()?.skills.first().map(|k| k.name.clone()));
-            if let Some(k) = name.and_then(|n| s?.skill(&n).cloned()) {
-                store::open_in(&k.dir, None);
-            }
-        }
+        "act:open" => super::detail::edit_shown(),
         other => {
             if let Some(name) = other.strip_prefix("skill:") {
                 store::open_skill(name);

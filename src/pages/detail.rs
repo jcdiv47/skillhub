@@ -1,46 +1,34 @@
-//! A skill of the hub: where it is linked, where it came from, what it says, and its files.
+//! A skill of the hub, read as a document: its name and where it came from, an update when
+//! one waits, where it is linked, then its files, SKILL.md first.
 
 use std::path::PathBuf;
 
-use nsh_base::{menu, text_view, theme};
+use nsh_base::{menu, theme};
 use nsh_core::prelude::*;
 
-use super::files;
-use crate::core::{self, HubSkill, files as core_files, frontmatter};
+use super::document;
+use crate::core::{self, HubSkill};
 use crate::shell::{BAR, day};
 use crate::store;
 use crate::ui::{self, ChipState, Icon, Tone, Type, Variant, icon, theme as t};
 
-/// The detail's sections.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Overview,
-    Files,
+/// The skill the detail shows: the selected one, else the first.
+pub fn shown_skill() -> Option<HubSkill> {
+    let s = store::snapshot()?;
+    let chosen = store::selected_skill();
+    chosen.as_deref().and_then(|n| s.skill(n)).or_else(|| s.skills.first()).cloned()
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct TabState(Tab);
-
-pub fn tab() -> Tab {
-    global::<TabState>().get().0
-}
-
-pub fn set_tab(t: Tab) {
-    global::<TabState>().set(TabState(t));
+/// Opens the file the detail shows in the preferred editor (⌘O).
+pub fn edit_shown() {
+    if let Some(k) = untracked(shown_skill) {
+        document::edit(&k.dir, None);
+    }
 }
 
 /// The selected skill's pane; the first skill when none is selected.
 pub fn detail() -> impl IntoElement {
-    let shown = computed(move || {
-        let s = store::snapshot()?;
-        let chosen = store::selected_skill();
-        chosen
-            .as_deref()
-            .and_then(|n| s.skill(n))
-            .or_else(|| s.skills.first())
-            .map(|k| k.name.clone())
-    });
+    let shown = computed(move || shown_skill().map(|k| k.name));
     view().flex_1().child(dynamic(move || match shown.get() {
         Some(name) => untracked(|| skill_pane(name.clone())).key(format!("skill-{name}")).into_element(),
         None => untracked(nothing_selected).into_element(),
@@ -69,6 +57,8 @@ fn skill_pane(name: String) -> View {
         let name = name.clone();
         computed(move || store::snapshot().and_then(|s| s.skill(&name).cloned()))
     };
+    // Each skill opens on its SKILL.md.
+    document::show("SKILL.md");
     let name: SharedString = name.into();
     view()
         .flex_1()
@@ -79,22 +69,12 @@ fn skill_pane(name: String) -> View {
                     .px_8()
                     .pt_1()
                     .pb_8()
-                    .gap_6()
+                    .gap_5()
                     .child(header(skill))
-                    .child(update_notice(name.clone()))
-                    .child(ui::segmented(
-                        tab,
-                        vec![
-                            (Tab::Overview, "Overview".into(), None),
-                            (Tab::Files, "Files".into(), None),
-                        ],
-                        set_tab,
-                        "Sections",
-                    ))
-                    .child(dynamic(move || match tab() {
-                        Tab::Overview => untracked(|| overview(skill)).into_element(),
-                        Tab::Files => untracked(|| files::files(skill)).into_element(),
-                    })),
+                    .child(update_notice(name))
+                    .child(problems(skill))
+                    .child(links_row(skill))
+                    .child(document::document(skill)),
             ),
         )
 }
@@ -113,8 +93,6 @@ fn toolbar(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
         .pl_8()
         .pr_4()
         .window_drag(true)
-        .child(view().window_drag(false).child(open_in_button(move || dir_of(skill))))
-        .child(view().w(px(4.0)))
         .child(ui::icon_button(Icon::Folder, ui::Size::Md, "Show in Finder", move || {
             if let Some(dir) = dir_of(skill) {
                 store::reveal(&dir);
@@ -236,21 +214,28 @@ fn more_menu(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                 store::copy(dir.display().to_string(), "the path");
             }
         }))
-        .child(ui::menu_item("Copy install command", None, false, move || {
-            if let Some(k) = skill.get_untracked()
-                && let Some(s) = &k.source
-            {
-                store::copy(s.command(&k.name), "the command");
-            }
-        }))
-        .child(ui::menu_item("Open in Terminal", None, false, move || {
-            if let Some(dir) = dir_of(skill) {
-                store::open_terminal(&dir);
-            }
-        }))
+        .child(
+            ui::menu_item("Copy install command", None, false, move || {
+                if let Some(k) = skill.get_untracked()
+                    && let Some(s) = k.source.as_ref().filter(|s| s.kind != "local")
+                {
+                    store::copy(s.command(&k.name), "the command");
+                }
+            })
+            .disabled(move || !has_source(skill)),
+        )
+        .child(
+            ui::menu_item("Reinstall", None, false, move || store::update(&name()))
+                .disabled(move || !has_source(skill) || store::busy(&format!("update:{}", name()))),
+        )
         .child(ui::menu_item("Set source…", None, false, move || super::source::open_source(&name())))
         .child(ui::separator())
-        .child(ui::menu_item("Move to Trash…", None, false, move || store::remove_skill(&name())))
+        .child(ui::danger_menu_item("Move to Trash…", move || store::remove_skill(&name())))
+}
+
+/// Whether the skill came from a repository it can be installed from again.
+fn has_source(skill: Memo<Option<HubSkill>>) -> bool {
+    skill.get().and_then(|k| k.source).is_some_and(|s| s.kind != "local")
 }
 
 fn header(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
@@ -279,7 +264,6 @@ fn header(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
 
 fn provenance(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
     let k = move || skill.get();
-    let sep = || text("·").small().faint();
     view()
         .flex_row()
         .flex_wrap()
@@ -295,27 +279,23 @@ fn provenance(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                 .child(text(src.package.clone()).small().mono())
                 .child(src.short_commit().map(|c| text(c.to_owned()).small().mono().muted()))
                 .into_element(),
-            _ => ui::tag(Tone::Neutral, "Local").into_element(),
+            _ => {
+                let name = k().map(|k| k.name).unwrap_or_default();
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(ui::tag(Tone::Neutral, "Local"))
+                    .child(ui::button(Variant::Ghost, ui::Size::Sm, None, "Set source…", move || {
+                        super::source::open_source(&name)
+                    }))
+                    .into_element()
+            }
         }))
-        .child(sep())
+        .child(text("·").small().faint())
         .child(
             text(move || match k().and_then(|k| k.installed_at) {
                 Some(ms) => format!("Installed {}", day(ms)).into(),
-                None => SharedString::default(),
-            })
-            .small()
-            .muted(),
-        )
-        .child(sep())
-        .child(
-            text(move || match k() {
-                Some(k) => format!(
-                    "{} file{}, {}",
-                    k.files,
-                    if k.files == 1 { "" } else { "s" },
-                    core_files::human_size(k.bytes)
-                )
-                .into(),
                 None => SharedString::default(),
             })
             .small()
@@ -334,20 +314,21 @@ fn update_notice(name: SharedString) -> impl IntoElement {
             .flex_row()
             .items_center()
             .gap_3()
-            .py(px(10.0))
+            .py(px(6.0))
             .pl(px(14.0))
-            .pr(px(10.0))
-            .rounded(t::radius_lg)
+            .pr(px(6.0))
+            .rounded(move || theme().radius)
             .bg(t::warning_soft)
             .role(AccessibilityRole::Alert)
             .child(icon(Icon::Updates, 16.0).text_color(t::warning))
+            .child(text("Update available").body().medium().flex_shrink_0())
             .child(
-                view()
+                text("A newer version is on GitHub. Links stay as they are.")
+                    .small()
+                    .muted()
                     .flex_1()
                     .min_w(px(0.0))
-                    .gap_0p5()
-                    .child(text("Update available").body().medium())
-                    .child(text("A newer version is on GitHub. Links stay as they are.").small().muted()),
+                    .number_of_lines(1),
             )
             .child(
                 ui::button(
@@ -362,70 +343,57 @@ fn update_notice(name: SharedString) -> impl IntoElement {
     })
 }
 
-fn overview(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
-    view()
-        .gap_6()
-        .child(links_section(skill))
-        .child(source_section(skill))
-        .child(problems_section(skill))
-        .child(readme_section(skill))
-}
-
-fn section_title(title: &'static str, note: impl IntoReactive<SharedString>) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_baseline()
-        .gap_2()
-        .child(text(title).large().semibold().role(AccessibilityRole::Header))
-        .child(text(note).small().muted().flex_1())
-}
-
-fn links_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
+/// Where the skill is linked, on one line: a chip for each place it is linked (or broken in),
+/// and "Link…" with the other places.
+fn links_row(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
     let name = move || skill.get().map(|k| k.name).unwrap_or_default();
-    let summary = move || {
+    // A place shows as a chip while the skill is linked there or its link there is broken.
+    let present = move |t: &core::Target, n: &str| {
+        t.links(n) || t.entries.iter().any(|e| e.name == n && matches!(e.state, core::EntryState::Broken { .. }))
+    };
+    let linked = computed(move || {
         let n = name();
         store::snapshot()
-            .map(|s| {
-                let linked = s.links_of(&n);
-                format!("{linked} of {} places · click to link or unlink", s.targets.len())
-            })
+            .map(|s| s.targets.iter().filter(|t| present(t, &n)).map(|t| t.id.clone()).collect::<Vec<_>>())
             .unwrap_or_default()
-    };
-    view()
-        .gap_3()
-        .child(section_title("Linked in", summary))
-        .child(chip_row("Global", true, name))
-        .child(chip_row("Projects", false, name))
-}
-
-fn chip_row(label: &'static str, global: bool, name: impl Fn() -> String + Copy + 'static) -> impl IntoElement {
-    let ids = move || {
-        store::snapshot()
-            .map(|s| {
-                s.targets
-                    .iter()
-                    .filter(|t| t.is_global() == global)
-                    .map(|t| t.id.clone())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    };
+    });
     view()
         .flex_row()
-        .items_start()
+        .flex_wrap()
+        .items_center()
         .gap_2()
-        .child(text(label).small().muted().w(px(64.0)).flex_shrink_0().pt(px(6.0)))
-        .child(
-            view()
-                .flex_1()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(each(ids, |id: &String| id.clone(), move |id, _| target_chip(id.get_untracked(), name)))
-                .child((!global).then(|| {
-                    ui::button(Variant::Ghost, ui::Size::Md, Some(Icon::Plus), "Add project…", store::add_project)
-                })),
-        )
+        .child(text("Linked in").small().muted().w(px(64.0)).flex_shrink_0())
+        .child(each(move || linked.get(), |id: &String| id.clone(), move |id, _| target_chip(id.get_untracked(), name)))
+        .child(when(move || linked.with(Vec::is_empty), || text("Nowhere yet").body().faint()))
+        .child(link_menu(name, present))
+}
+
+/// "Link…": the places the skill isn't linked in, a press links it there; and "Add project…".
+fn link_menu(
+    name: impl Fn() -> String + Copy + 'static,
+    present: impl Fn(&core::Target, &str) -> bool + Copy + 'static,
+) -> impl IntoElement {
+    let open = signal(false);
+    ui::dropdown(open, None, ui::menu_trigger(Some(Icon::Plus), "Link…", open)).child(dynamic(move || {
+        let n = name();
+        let targets = store::snapshot().map(|s| s.targets.clone()).unwrap_or_default();
+        let off = |global: bool| -> Vec<core::Target> {
+            targets.iter().filter(|t| t.is_global() == global && !present(t, &n)).cloned().collect()
+        };
+        let item = move |t: core::Target| {
+            let id = t.id.clone();
+            ui::menu_item(t.label(), None, false, move || store::toggle_link(&name(), &id))
+        };
+        let (globals, projects) = (off(true), off(false));
+        view()
+            .child((!globals.is_empty()).then(|| ui::menu_header("Agents")))
+            .children(globals.into_iter().map(item))
+            .child((!projects.is_empty()).then(|| ui::menu_header("Projects")))
+            .children(projects.into_iter().map(item))
+            .child(ui::separator())
+            .child(ui::menu_item("Add project…", None, false, store::add_project))
+            .into_element()
+    }))
 }
 
 fn target_chip(id: String, name: impl Fn() -> String + Copy + 'static) -> impl IntoElement {
@@ -472,76 +440,12 @@ fn target_chip(id: String, name: impl Fn() -> String + Copy + 'static) -> impl I
     .key(id)
 }
 
-fn source_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
-    dynamic(move || {
-        let Some(k) = skill.get() else { return view().into_element() };
-        match &k.source {
-            Some(src) if src.kind != "local" => {
-                let command = src.command(&k.name);
-                let copy_text = command.clone();
-                let name = k.name.clone();
-                let key = format!("update:{name}");
-                let busy = computed(move || store::busy(&key));
-                view()
-                    .gap_2()
-                    .child(section_title("Source", "Updating runs this again in the hub"))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .h(px(36.0))
-                            .pl_3()
-                            .pr(px(6.0))
-                            .rounded(move || theme().radius)
-                            .bg(t::code)
-                            .border_1()
-                            .border_color(move || theme().border)
-                            .child(text("$").small().mono().faint())
-                            .child(text(command).small().mono().flex_1().number_of_lines(1).selectable(true))
-                            .child(ui::icon_button(Icon::Copy, ui::Size::Sm, "Copy command", move || {
-                                store::copy(copy_text.clone(), "the command")
-                            }))
-                            .child(
-                                ui::button(
-                                    Variant::Ghost,
-                                    ui::Size::Sm,
-                                    None,
-                                    move || SharedString::from(if busy.get() { "Reinstalling…" } else { "Reinstall" }),
-                                    move || store::update(&name),
-                                )
-                                .disabled(busy),
-                            ),
-                    )
-                    .into_element()
-            }
-            _ => {
-                let name = k.name.clone();
-                view()
-                    .gap_2()
-                    .child(section_title("Source", "None recorded"))
-                    .child(
-                        text("SkillHub can't check this skill for updates. If it's in a GitHub repository, set its source; otherwise edit its files in your editor.")
-                            .body()
-                            .muted(),
-                    )
-                    .child(
-                        view().flex_row().child(ui::button(Variant::Default, ui::Size::Md, None, "Set source…", move || {
-                            super::source::open_source(&name)
-                        })),
-                    )
-                    .into_element()
-            }
-        }
-    })
-}
-
-fn problems_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
+/// What is wrong with the skill's SKILL.md, when something is: agents may skip it.
+fn problems(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
     let problems = computed(move || skill.get().map(|k| k.problems).unwrap_or_default());
     when(move || !problems.get().is_empty(), move || {
         view()
             .gap_2()
-            .child(section_title("Problems", "Agents may skip this skill"))
             .child(dynamic(move || {
                 view()
                     .gap_2()
@@ -558,34 +462,4 @@ fn problems_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                     .into_element()
             }))
     })
-}
-
-fn readme_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
-    let path = move || skill.get().map(|k| k.dir.join("SKILL.md"));
-    let body = resource(path, |path, _| async move {
-        blocking(move || std::fs::read_to_string(&path).map(|doc| frontmatter::parse_frontmatter(&doc).body))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())
-    });
-    view()
-        .gap_2()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(section_title("SKILL.md", "Instructions the agent reads"))
-                .child(ui::button(Variant::Ghost, ui::Size::Sm, None, "All files", || set_tab(Tab::Files))),
-        )
-        .child(
-            text_view()
-                .markdown(move || body.get().map(|b| SharedString::from(b.trim().to_owned())))
-                .selectable(true)
-                .gap_3()
-                .max_w(px(680.0))
-                .text_size(px(t::size::BODY))
-                .line_height(px(20.0))
-                .text_color(move || theme().foreground),
-        )
 }

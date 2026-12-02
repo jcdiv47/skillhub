@@ -133,15 +133,15 @@ fn reload_then(after: impl FnOnce() + 'static) {
 pub fn start(places: Places) {
     global::<AppOwner>().set(AppOwner(Some(Owner::current())));
     global::<PlacesState>().set(PlacesState(Some(places.clone())));
-    // A page to open on, for screenshots and trying a page: `updates`, `matrix`, `files`,
-    // `target:<id>`.
+    // A page to open on, for screenshots and trying a page: `updates`, `matrix`, `add`, `palette`,
+    // `target:<id>`, `skill:<name>`.
     match std::env::var("SKILLHUB_PAGE").ok().as_deref() {
         Some("updates") => go(Page::Updates),
         Some("matrix") => go(Page::Matrix),
-        Some("files") => crate::pages::detail::set_tab(crate::pages::detail::Tab::Files),
         Some("add") => crate::pages::add::open_add(),
         Some("palette") => crate::pages::palette::open_palette(),
         Some(other) if other.starts_with("target:") => go(Page::Target(other["target:".len()..].to_owned())),
+        Some(other) if other.starts_with("skill:") => select_skill(Some(other["skill:".len()..].to_owned())),
         _ => {}
     }
     reload();

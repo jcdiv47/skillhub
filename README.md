@@ -63,5 +63,5 @@ To try it without touching your own skills, point it somewhere else:
 
 ```sh
 SKILLHUB_USER_HOME=/tmp/fx/home nsh run  # its hub is /tmp/fx/home/.skillhub
-SKILLHUB_PAGE=matrix nsh run      # open on a page: updates, matrix, files, add, palette, target:<id>
+SKILLHUB_PAGE=matrix nsh run      # open on a page: updates, matrix, add, palette, target:<id>, skill:<name>
 ```
