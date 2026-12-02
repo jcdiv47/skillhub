@@ -138,7 +138,14 @@ fn read_store(
         }
         let record = config.skills.get(&name);
         let recorded = record.and_then(|r| r.source.as_ref()).map(Source::from);
-        let source = lock.get(&name).cloned().or_else(|| recorded.clone()).map(|mut s| {
+        // A skill with no source of its own takes the global lock's entry of its name: it was
+        // installed globally from there before it came into the hub.
+        let source = lock
+            .get(&name)
+            .cloned()
+            .or_else(|| recorded.clone())
+            .or_else(|| global_lock.get(&name).cloned())
+            .map(|mut s| {
             // The hub's lock has no folder hash: take the one the app recorded at its last
             // update, else the global lock's, where an adopted skill came from.
             if s.folder_hash.is_none() {

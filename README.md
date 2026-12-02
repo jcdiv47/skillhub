@@ -12,7 +12,8 @@ A desktop app built with [Native Shell](https://nsh.dev) (NSH), in Rust.
   checks GitHub for a new version as the CLI does for global skills: GitHub's id for the
   skill's folder, against the one recorded at install (from `~/.agents/.skill-lock.json`
   for adopted skills, or from the hub copy itself when none was recorded). A skill's page
-  can also reinstall it. It keeps a copy of the skill before each update so you can undo it.
+  can also reinstall it. A skill with no recorded source takes the global lock's entry of
+  its name, or the GitHub repository you give in **Set source…**. It keeps a copy of the skill before each update so you can undo it.
 - **Links, not copies.** Each skill's page has a chip for every place it could be linked:
   the global folders (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`,
   `~/.pi/agent/skills`) and each project you add. A project link goes in its

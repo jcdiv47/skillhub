@@ -239,3 +239,81 @@ fn object(kind: &str, body: &[u8]) -> [u8; 20] {
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
+
+/// What the user gave as a skill's source: `owner/repo`, or a GitHub URL, which may name the
+/// skill's folder (`…/tree/<branch>/<folder>`). Gives the repository and that folder.
+pub fn parse_repo(input: &str) -> Result<(String, Option<String>), String> {
+    let input = input.trim();
+    let rest = input
+        .strip_prefix("https://github.com/")
+        .or_else(|| input.strip_prefix("http://github.com/"))
+        .or_else(|| input.strip_prefix("github.com/"))
+        .unwrap_or(input);
+    let rest = rest.trim_end_matches('/');
+    let mut parts = rest.split('/');
+    let (Some(owner), Some(repo)) = (parts.next(), parts.next()) else {
+        return Err("Give the repository as owner/repo or its GitHub URL.".into());
+    };
+    let repo = repo.trim_end_matches(".git");
+    let ok = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    if !ok(owner) || !ok(repo) {
+        return Err("Give the repository as owner/repo or its GitHub URL.".into());
+    }
+    // `tree/<branch>/<folder>` or `blob/<branch>/<folder>/SKILL.md`.
+    let folder = match parts.next() {
+        Some("tree" | "blob") => {
+            parts.next();
+            let path: Vec<&str> = parts.collect();
+            let path = path.join("/");
+            let path = path.strip_suffix("/SKILL.md").or(path.strip_suffix("SKILL.md")).unwrap_or(&path);
+            Some(path.trim_end_matches('/').to_owned()).filter(|p| !p.is_empty())
+        }
+        _ => None,
+    };
+    Ok((format!("{owner}/{repo}"), folder))
+}
+
+/// Finds a skill's folder in GitHub's tree of a repository: `folder` when given (it must hold a
+/// SKILL.md), else the one folder named `name` that does, else the root's SKILL.md.
+pub fn find_skill_folder(body: &str, name: &str, folder: Option<&str>) -> Result<String, String> {
+    let json: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("GitHub answered something else: {e}"))?;
+    if let Some(message) = json.get("message").and_then(|m| m.as_str()) {
+        return Err(format!("GitHub: {message}"));
+    }
+    let skill_mds: Vec<&str> = json
+        .get("tree")
+        .and_then(|t| t.as_array())
+        .map(|t| {
+            t.iter()
+                .filter(|e| e.get("type").and_then(|t| t.as_str()) == Some("blob"))
+                .filter_map(|e| e.get("path")?.as_str())
+                .filter(|p| *p == "SKILL.md" || p.ends_with("/SKILL.md"))
+                .collect()
+        })
+        .unwrap_or_default();
+    let dir_of = |p: &str| p.strip_suffix("SKILL.md").unwrap_or(p).trim_end_matches('/').to_owned();
+    if let Some(folder) = folder.map(|f| f.trim().trim_matches('/')) {
+        let want = if folder.is_empty() { "SKILL.md".to_owned() } else { format!("{folder}/SKILL.md") };
+        return skill_mds
+            .iter()
+            .find(|p| **p == want)
+            .map(|p| dir_of(p))
+            .ok_or_else(|| format!("The repository has no SKILL.md in {}.", if folder.is_empty() { "its root" } else { folder }));
+    }
+    let named: Vec<&str> = skill_mds
+        .iter()
+        .copied()
+        .filter(|p| dir_of(p).rsplit('/').next() == Some(name))
+        .collect();
+    match named.as_slice() {
+        [one] => Ok(dir_of(one)),
+        [] if skill_mds.contains(&"SKILL.md") => Ok(String::new()),
+        [] => Err(format!("The repository has no folder named {name} with a SKILL.md. Give its folder.")),
+        _ => Err(format!(
+            "The repository has {} folders named {name}. Give the one to use: {}.",
+            named.len(),
+            named.iter().map(|p| dir_of(p)).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}

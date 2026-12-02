@@ -10,7 +10,7 @@ use nsh_core::{
 };
 
 use crate::core::{Agent, TargetKind};
-use crate::pages::{add, library, matrix, palette, target, updates};
+use crate::pages::{add, library, matrix, palette, source, target, updates};
 use crate::store::{self, Page};
 use crate::ui::{self, Icon, Tone, Type, icon, theme as t};
 
@@ -66,6 +66,7 @@ fn window_content() -> impl IntoElement {
             })),
         )
         .child(add::add_dialog())
+        .child(source::source_dialog())
         .child(palette::palette())
         .child(ui::toast_host())
 }

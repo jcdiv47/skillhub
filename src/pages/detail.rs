@@ -248,6 +248,7 @@ fn more_menu(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                 store::open_terminal(&dir);
             }
         }))
+        .child(ui::menu_item("Set source…", None, false, move || super::source::open_source(&name())))
         .child(ui::separator())
         .child(ui::menu_item("Move to Trash…", None, false, move || store::remove_skill(&name())))
 }
@@ -514,15 +515,23 @@ fn source_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                     )
                     .into_element()
             }
-            _ => view()
-                .gap_2()
-                .child(section_title("Source", "None recorded"))
-                .child(
-                    text("This skill was made or copied by hand, so it never updates. Edit its files in your editor.")
-                        .body()
-                        .muted(),
-                )
-                .into_element(),
+            _ => {
+                let name = k.name.clone();
+                view()
+                    .gap_2()
+                    .child(section_title("Source", "None recorded"))
+                    .child(
+                        text("SkillHub can't check this skill for updates. If it's in a GitHub repository, set its source; otherwise edit its files in your editor.")
+                            .body()
+                            .muted(),
+                    )
+                    .child(
+                        view().flex_row().child(ui::button(Variant::Default, ui::Size::Md, None, "Set source…", move || {
+                            super::source::open_source(&name)
+                        })),
+                    )
+                    .into_element()
+            }
         }
     })
 }

@@ -212,6 +212,20 @@ pub fn forget(places: &Places, skill: &str) -> io::Result<()> {
     })
 }
 
+/// Sets where a skill comes from, as the user gave it. Its entry in the hub's lock is dropped
+/// when it names another package, so the source given is the one used; an update through the
+/// CLI writes a new one.
+pub fn set_source(places: &Places, skill: &str, source: &Source) -> io::Result<()> {
+    let locked = lock_entry(&places.hub, skill)
+        .and_then(|e| e.get("source").and_then(|s| s.as_str()).map(str::to_owned));
+    if locked.is_some_and(|p| p != source.package) {
+        set_lock_entry(&places.hub, skill, None)?;
+    }
+    Config::edit(&places.hub, |c| {
+        c.skills.entry(skill.to_owned()).or_default().source = Some(RecordSource::from(source));
+    })
+}
+
 /// Remembers a skill just installed.
 pub fn record_install(places: &Places, names: &[String]) -> io::Result<()> {
     let now = now_ms();

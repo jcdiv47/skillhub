@@ -342,3 +342,124 @@ fn a_skill_that_left_the_hub_leaves_no_source_behind() {
     assert!(!Config::load(&p.hub).skills.contains_key("tdd"));
     assert!(fs::read_to_string(p.hub.join("skills-lock.json")).unwrap().contains("other"));
 }
+
+#[test]
+fn a_skill_with_no_source_takes_the_global_locks_entry_of_its_name() {
+    let t = Temp::new("globalsrc");
+    let p = places(&t);
+    fs::create_dir_all(p.home.join(".agents")).unwrap();
+    fs::write(
+        p.home.join(".agents/.skill-lock.json"),
+        r#"{"version":3,"skills":{"ego":{"source":"c/e","sourceType":"github","skillPath":"skills/ego/SKILL.md","skillFolderHash":"f1ffe63fbdc36b9a32be9a59394854d1e3f4e6f0"}}}"#,
+    )
+    .unwrap();
+    skill(&p.store(), "ego", "x");
+    skill(&p.store(), "mine", "x");
+    let s = scan(&p);
+    let ego = s.skill("ego").unwrap().source.clone().unwrap();
+    assert_eq!(ego.package, "c/e");
+    assert_eq!(ego.folder_hash.as_deref(), Some("f1ffe63fbdc36b9a32be9a59394854d1e3f4e6f0"));
+    assert!(updates::is_checkable(s.skill("ego").unwrap()));
+    assert!(s.skill("mine").unwrap().source.is_none());
+
+    // A source the user sets wins over it.
+    let mine = Source {
+        package: "me/skills".into(),
+        kind: "github".into(),
+        skill_path: Some("ego/SKILL.md".into()),
+        commit: None,
+        git_ref: None,
+        folder_hash: None,
+    };
+    ops::set_source(&p, "ego", &mine).unwrap();
+    assert_eq!(scan(&p).skill("ego").unwrap().source.as_ref().unwrap().package, "me/skills");
+}
+
+#[test]
+fn setting_a_source_drops_a_lock_entry_for_another_package() {
+    let t = Temp::new("setsrc");
+    let p = places(&t);
+    skill(&p.store(), "tdd", "x");
+    fs::write(
+        p.hub.join("skills-lock.json"),
+        r#"{"version":2,"skills":{"tdd":{"source":"o/r","sourceType":"github","skillPath":"skills/tdd/SKILL.md"},"other":{"source":"o/r"}}}"#,
+    )
+    .unwrap();
+    let source = Source {
+        package: "me/skills".into(),
+        kind: "github".into(),
+        skill_path: Some("tdd/SKILL.md".into()),
+        commit: None,
+        git_ref: None,
+        folder_hash: None,
+    };
+    ops::set_source(&p, "tdd", &source).unwrap();
+    let s = scan(&p);
+    let src = s.skill("tdd").unwrap().source.as_ref().unwrap();
+    assert_eq!((src.package.as_str(), src.skill_dir().as_deref()), ("me/skills", Some("tdd")));
+    let lock = fs::read_to_string(p.hub.join("skills-lock.json")).unwrap();
+    assert!(!lock.contains("\"tdd\"") && lock.contains("other"));
+}
+
+#[test]
+fn reads_a_repository_as_owner_repo_or_url() {
+    let r = |s: &str| updates::parse_repo(s);
+    assert_eq!(r("me/skills").unwrap(), ("me/skills".into(), None));
+    assert_eq!(r("https://github.com/me/skills.git").unwrap(), ("me/skills".into(), None));
+    assert_eq!(
+        r("https://github.com/me/skills/tree/main/skills/full-send").unwrap(),
+        ("me/skills".into(), Some("skills/full-send".into()))
+    );
+    assert_eq!(
+        r("github.com/me/skills/blob/main/full-stop/SKILL.md").unwrap(),
+        ("me/skills".into(), Some("full-stop".into()))
+    );
+    assert!(r("skills").is_err());
+    assert!(r("me/sk ills").is_err());
+}
+
+#[test]
+fn finds_a_skills_folder_in_the_repository_tree() {
+    let body = r#"{"sha":"r","tree":[
+        {"path":"skills/full-send/SKILL.md","type":"blob","sha":"a"},
+        {"path":"skills/full-stop/SKILL.md","type":"blob","sha":"b"},
+        {"path":"old/full-stop/SKILL.md","type":"blob","sha":"c"},
+        {"path":"README.md","type":"blob","sha":"d"}]}"#;
+    let f = |name: &str, folder: Option<&str>| updates::find_skill_folder(body, name, folder);
+    assert_eq!(f("full-send", None).unwrap(), "skills/full-send");
+    assert!(f("full-stop", None).unwrap_err().contains("2 folders"));
+    assert_eq!(f("full-stop", Some("old/full-stop/")).unwrap(), "old/full-stop");
+    assert!(f("rex", None).is_err());
+    assert!(f("rex", Some("skills/rex")).is_err());
+    let root = r#"{"sha":"r","tree":[{"path":"SKILL.md","type":"blob","sha":"a"}]}"#;
+    assert_eq!(updates::find_skill_folder(root, "solo", None).unwrap(), "");
+}
+
+#[test]
+fn edits_at_once_keep_each_others_changes_and_never_replace_an_unreadable_file() {
+    let t = Temp::new("edits");
+    let hub = t.0.join("hub");
+    Config::edit(&hub, |c| c.projects.push("/p".into())).unwrap();
+    let threads: Vec<_> = (0..24)
+        .map(|i| {
+            let hub = hub.clone();
+            std::thread::spawn(move || {
+                Config::edit(&hub, |c| {
+                    c.skills.entry(format!("s{i}")).or_default().installed_at = Some(i);
+                })
+                .unwrap()
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let c = Config::load(&hub);
+    assert_eq!(c.skills.len(), 24);
+    assert_eq!(c.projects, vec![PathBuf::from("/p")]);
+    assert_eq!(fs::read_dir(&hub).unwrap().count(), 1, "no temporary files left");
+
+    fs::write(hub.join("skillhub.json"), "{ not json").unwrap();
+    assert!(Config::edit(&hub, |c| c.projects.clear()).is_err());
+    assert_eq!(fs::read_to_string(hub.join("skillhub.json")).unwrap(), "{ not json");
+}
