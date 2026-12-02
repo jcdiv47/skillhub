@@ -1956,6 +1956,7 @@ dependencies = [
  "nsh-testing",
  "serde",
  "serde_json",
+ "sha1",
  "yaml-rust2",
 ]
 

@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +46,8 @@ pub struct RecordSource {
     pub kind: String,
     pub skill_path: Option<String>,
     pub commit: Option<String>,
+    pub git_ref: Option<String>,
+    pub folder_hash: Option<String>,
 }
 
 impl From<&Source> for RecordSource {
@@ -53,6 +57,8 @@ impl From<&Source> for RecordSource {
             kind: s.kind.clone(),
             skill_path: s.skill_path.clone(),
             commit: s.commit.clone(),
+            git_ref: s.git_ref.clone(),
+            folder_hash: s.folder_hash.clone(),
         }
     }
 }
@@ -64,6 +70,8 @@ impl From<&RecordSource> for Source {
             kind: s.kind.clone(),
             skill_path: s.skill_path.clone(),
             commit: s.commit.clone(),
+            git_ref: s.git_ref.clone(),
+            folder_hash: s.folder_hash.clone(),
         }
     }
 }
@@ -73,6 +81,7 @@ impl From<&RecordSource> for Source {
 #[serde(default, rename_all = "camelCase")]
 pub struct HistoryEntry {
     pub skill: String,
+    /// The skill's folder hash before the update and after it, when known.
     pub from: Option<String>,
     pub to: Option<String>,
     pub at: u64,
@@ -84,7 +93,7 @@ pub struct HistoryEntry {
 }
 
 /// How many updates are kept for undoing.
-pub const HISTORY: usize = 10;
+pub const HISTORY: usize = 30;
 
 impl Config {
     fn path(hub: &Path) -> PathBuf {
@@ -93,12 +102,20 @@ impl Config {
 
     /// The hub's config; the defaults when it has none, or it cannot be read.
     pub fn load(hub: &Path) -> Self {
+        Self::read(hub).unwrap_or_else(|e| {
+            log::warn!("skillhub.json: {e}");
+            Self::default()
+        })
+    }
+
+    /// The hub's config; the defaults when it has none, an error when it can't be read.
+    fn read(hub: &Path) -> io::Result<Self> {
         match std::fs::read_to_string(Self::path(hub)) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                log::warn!("skillhub.json: {e}");
-                Self::default()
+            Ok(text) => serde_json::from_str(&text).map_err(|e| {
+                io::Error::other(format!("{}: {e}", Self::path(hub).display()))
             }),
-            Err(_) => Self::default(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
         }
     }
 
@@ -106,14 +123,26 @@ impl Config {
         std::fs::create_dir_all(hub)?;
         let text = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
         let path = Self::path(hub);
-        let tmp = path.with_extension("json.tmp");
+        // A temporary file of its own, so two saves never write into one.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let tmp = path.with_extension(format!(
+            "json.{}-{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::write(&tmp, text + "\n")?;
-        std::fs::rename(tmp, path)
+        std::fs::rename(&tmp, path).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
     }
 
-    /// Changes the config on disk: loads it, applies `f`, saves it.
+    /// Changes the config on disk: loads it, applies `f`, saves it. One edit at a time, so two
+    /// at once each keep the other's change; a file that can't be read is left alone rather
+    /// than replaced by the defaults.
     pub fn edit<T>(hub: &Path, f: impl FnOnce(&mut Config) -> T) -> io::Result<T> {
-        let mut config = Self::load(hub);
+        static EDITING: Mutex<()> = Mutex::new(());
+        let _one = EDITING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut config = Self::read(hub)?;
         let out = f(&mut config);
         config.save(hub)?;
         Ok(out)

@@ -10,7 +10,7 @@ use nsh_core::{
 };
 
 use crate::core::{Agent, TargetKind};
-use crate::pages::{add, library, matrix, palette, target, updates};
+use crate::pages::{add, detail, library, matrix, palette, source, target, updates};
 use crate::store::{self, Page};
 use crate::ui::{self, Icon, Tone, Type, icon, theme as t};
 
@@ -66,6 +66,7 @@ fn window_content() -> impl IntoElement {
             })),
         )
         .child(add::add_dialog())
+        .child(source::source_dialog())
         .child(palette::palette())
         .child(ui::toast_host())
 }
@@ -79,11 +80,7 @@ fn keys() {
     on_key("mod+2", |_| store::go(Page::Updates));
     on_key("mod+3", |_| store::go(Page::Matrix));
     on_key("shift+mod+u", |_| store::check_updates());
-    on_key("mod+o", |_| {
-        if let Some(skill) = store::selected_skill().and_then(|n| store::snapshot_now()?.skill(&n).cloned()) {
-            store::open_in(&skill.dir, None);
-        }
-    });
+    on_key("mod+o", |_| detail::edit_shown());
 }
 
 // ── The sidebar ────────────────────────────────────────────────────────────────────────────

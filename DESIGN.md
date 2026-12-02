@@ -23,7 +23,7 @@ in `theme.json` (light and dark); code reads them through `theme()` and `ui::the
 | Accent | `primary`, `primary-soft` | The default commit, the linked state, selection |
 | Update | `warning`, `warning-soft` | A newer version upstream |
 | Broken | `destructive`, `destructive-soft` | Broken links, removing |
-| Code | `code` | Command boxes, the file tree, diffs |
+| Code | `code` | Command boxes, the file tree |
 
 Type (`ui::theme::size`): 11 caption, 12 small, 13 body, 15 large, 22 title; SF Pro, SF Mono for
 paths, commands and commits. Two weights per screen (regular, medium; semibold for titles).
@@ -33,8 +33,19 @@ Radii: `radius-sm` 4 (tags, tree rows), `radius` 6 (controls, rows, chips), `rad
 
 Controls (`src/ui`): `button` (primary, default, ghost, danger; 24 and 28 pt), `icon_button`
 (square, tooltip, accessible name), `link_chip` (linked, off, broken, will link, will unlink),
-`tag`, `dot`, `checkbox`, `field`, `search_field`, `segmented`, `menu_item`, `modal`, toasts.
+`tag`, `dot`, `checkbox`, `field`, `search_field`, `segmented`, `path_tabs`, `menu_trigger`, `dropdown`,
+`split_button`, `menu_item`, `danger_menu_item`, `menu_header`, `tree_item`, `tree_folder`, `modal`, toasts.
 Pages never style a base control themselves.
+
+## The skill detail
+
+A skill reads as a document: its header (name, description, where it came from), a one-line
+update bar when one waits, one row of where it is linked ("Link…" lists the other places), then
+its files. Every file is a tab when there are at most four with short paths; otherwise the tabs
+are SKILL.md and the file open, and "All N files" lists the tree, folders holding only a folder
+joined (`references / patterns`). Markdown shows rendered, without its frontmatter; other text in a
+read-only editor. "Edit in <editor>" opens the file shown; its ▾ picks the editor. Nothing is
+edited in the app.
 
 ## Motion tokens (`ui::theme::motion`)
 
@@ -53,15 +64,14 @@ places. Reduced motion: no scale, no slide; colors change at once.
 | Sidebar | Current page changes | Selected row's fill crossfades, `INSTANT` | Instant |
 | Library | Selected skill changes | Row fill crossfades, `INSTANT`; detail pane swaps content | Instant |
 | Library | Group collapses / expands | Chevron glyph swaps; rows appear and leave | Same |
-| Detail | Overview ↔ Files | Segmented control's one indicator slides, `BASE` | Jumps |
+| Detail | Another file's tab chosen | The tab row's underline slides to it (spring); the file below is replaced | Jumps |
 | Detail | A link chip toggles | Fill, edge and glyph crossfade, `INSTANT`; busy chip dims | Instant |
-| Detail | "Open in" menu opens | Grows from the trigger: 0.97 → 1, fade, 4 pt slide, `FAST`; leaves faster | Appears |
-| Files | Another file chosen | Tree row fill crossfades; the editor's text is replaced | Same |
+| Detail | "Link…", "All N files" or the editor menu opens | Grows from the trigger: 0.97 → 1, fade, 4 pt slide, `FAST`; leaves faster; the trigger keeps a wash while open | Appears |
+| Detail | A file chosen in "All N files" | It gets a tab beside SKILL.md, underlined; the file below is replaced | Same |
 | Add | Dialog opens / closes | Scrim and card fade, native modal fade | No animation |
 | Add | Skills listed after a source resolves | List replaces the "Looking…" line | Same |
 | Add | Installing | The commit button shows "Adding…" and disables; the result arrives as a toast | Same |
 | Updates | Checking | "Check now" disables and says "Checking…" | Same |
-| Updates | A row expands to its diff | Chevron swaps; diff appears below | Same |
 | Matrix | A cell toggles | Cell swaps between rest, will-link and will-unlink looks, `INSTANT` | Instant |
 | Matrix | Apply | Buttons disable while it runs; toast on finish | Same |
 | Project | Adopt / repair / unlink | The row's button disables while it runs; the row moves sections after the read | Same |
@@ -73,7 +83,7 @@ places. Reduced motion: no scale, no slide; colors change at once.
 | ⌘N | Add skills… |
 | ⌘F | Filter the library |
 | ⌘R | Read the hub again |
-| ⌘O | Open the selected skill in the editor |
+| ⌘O | Edit the file the detail shows in the editor |
 | ⌘1 / ⌘2 / ⌘3 | Library / Updates / Link matrix |
 | ⇧⌘U | Check for updates |
 | Escape | Close the topmost dialog or menu |

@@ -2,7 +2,7 @@
 //! checkbox, fields and a segmented control. Each takes a variant, a size and states; pages
 //! never style a control themselves.
 
-use nsh_base::{ButtonElement, Input, button as base_button, checkbox as base_checkbox, input, tab, tabs, theme};
+use nsh_base::{ButtonElement, Input, MenuElement, button as base_button, checkbox as base_checkbox, input, tab, tabs, theme};
 use nsh_core::prelude::*;
 
 use super::icons::{Icon, icon};
@@ -425,4 +425,156 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 )
                 .child(count.map(|c| text(c).caption().faint().tabular_nums()))
         }))
+}
+
+/// A row of tabs over a document, one per file: the folders a path is in quieter than its
+/// name, cut in the middle when the row runs out of room, and one underline sliding to the
+/// file shown.
+pub fn path_tabs(
+    selected: impl Fn() -> String + Copy + 'static,
+    paths: Vec<String>,
+    on_select: impl Fn(&str) + Copy + 'static,
+    label: &'static str,
+) -> impl IntoElement {
+    tabs()
+        .flex_row()
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
+        .gap_5()
+        .accessibility_label(label)
+        .indicator_style(|s| s.bottom(px(-1.0)).h(px(2.0)).bg(move || theme().foreground))
+        .children(paths.into_iter().map(move |path| {
+            let (dir, name) = super::super::core::files::split_path(&path);
+            let (dir, name) = (SharedString::from(dir.to_owned()), SharedString::from(name.to_owned()));
+            let p2 = path.clone();
+            let on = computed(move || selected() == p2);
+            let on = move || on.get();
+            tab()
+                .selected(on)
+                .on_press(move |_: &()| on_select(&path))
+                .accessibility_label(SharedString::from(format!("{dir}{name}")))
+                .flex_row()
+                .items_center()
+                .flex_shrink(1.0)
+                .min_w(px(0.0))
+                .h(px(34.0))
+                .transition_colors()
+                .duration(motion::INSTANT)
+                .focus_visible(|s| s.outline(px(2.0)).outline_offset(px(-2.0)).outline_color(move || theme().ring))
+                .child((!dir.is_empty()).then(|| {
+                    text(dir)
+                        .small()
+                        .mono()
+                        .faint()
+                        .number_of_lines(1)
+                        .text_overflow(nsh_core::EllipsizeMode::Middle)
+                        .flex_shrink(1.0)
+                        .min_w(px(0.0))
+                }))
+                .child(
+                    text(name)
+                        .small()
+                        .mono()
+                        .flex_shrink_0()
+                        .style_with(move |s| s.font_weight(if on() { FontWeight::MEDIUM } else { FontWeight::NORMAL }))
+                        .text_color(move || if on() { theme().foreground } else { theme().muted_foreground }),
+                )
+        }))
+}
+
+/// A quiet button that opens a menu: an optional glyph, its label and a chevron, washed while
+/// the menu is open. Put it in [`dropdown`]'s trigger.
+pub fn menu_trigger(glyph: Option<Icon>, label: impl Into<SharedString>, open: Signal<bool>) -> View {
+    let label: SharedString = label.into();
+    view()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .h(px(26.0))
+        .pl(px(if glyph.is_some() { 6.0 } else { 8.0 }))
+        .pr(px(6.0))
+        .flex_shrink_0()
+        .rounded(move || theme().radius)
+        .text_color(move || theme().muted_foreground)
+        .bg(move || if open.get() { theme().accent } else { theme().accent.opacity(0.0) })
+        .transition_colors()
+        .duration(motion::INSTANT)
+        .ease_out()
+        .hover(|s| s.bg(move || theme().accent).text_color(move || theme().foreground))
+        .role(AccessibilityRole::Button)
+        .label(label.clone())
+        .child(glyph.map(|g| icon(g, 14.0)))
+        .child(text(label).body())
+        .child(icon(Icon::ChevronDown, 12.0))
+}
+
+/// A menu on its trigger, the app's popup look and motion; `width` fixes its width (a file
+/// picker), else it fits its items. Add the items with `.child(..)`.
+pub fn dropdown(open: Signal<bool>, width: Option<f32>, trigger: impl IntoElement) -> MenuElement {
+    nsh_base::menu()
+        .open(move || Some(open.get()))
+        .on_open_change(move |e: &nsh_base::MenuEvent| {
+            if let nsh_base::MenuEvent::OpenChange(next, _) = e {
+                open.set(*next);
+            }
+        })
+        .offset(px(4.0))
+        .align(Align::End)
+        .popup_style(move |s| {
+            let s = super::overlay::popup_motion(s);
+            match width {
+                Some(w) => s.w(px(w)),
+                None => s,
+            }
+        })
+        .popup_starting_style(super::overlay::popup_starting)
+        .popup_ending_style(super::overlay::popup_ending)
+        .trigger(trigger)
+}
+
+/// A quiet button with a menu of choices for it on its right: "Edit in Zed" and the editors.
+/// `menu` adds the menu's items.
+pub fn split_button(
+    glyph: Icon,
+    label: impl IntoReactive<SharedString>,
+    on_press: impl Fn() + 'static,
+    menu_label: &'static str,
+    menu: impl FnOnce(MenuElement) -> MenuElement,
+) -> View {
+    let open = signal(false);
+    let main = base_button()
+        .on_press(on_press)
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .pl_2()
+        .pr(px(8.0))
+        .rounded_l(move || theme().radius)
+        .text_color(move || theme().muted_foreground)
+        .hover(|s| s.bg(move || theme().accent).text_color(move || theme().foreground))
+        .active(|s| s.bg(t::pressed))
+        .child(icon(glyph, 13.0))
+        .child(text(label).small().medium());
+    let chevron = view()
+        .w(px(22.0))
+        .h_full()
+        .items_center()
+        .justify_center()
+        .rounded_r(move || theme().radius)
+        .text_color(move || theme().muted_foreground)
+        .bg(move || if open.get() { theme().accent } else { theme().accent.opacity(0.0) })
+        .hover(|s| s.bg(move || theme().accent).text_color(move || theme().foreground))
+        .role(AccessibilityRole::Button)
+        .label(menu_label)
+        .child(icon(Icon::ChevronDown, 12.0));
+    view()
+        .flex_row()
+        .items_stretch()
+        .h(px(26.0))
+        .flex_shrink_0()
+        .rounded(move || theme().radius)
+        .bg(move || theme().muted)
+        .child(ring(pressable(main, motion::PRESS)))
+        .child(view().w(px(1.0)).bg(move || theme().border))
+        .child(menu(dropdown(open, None, chevron)))
 }

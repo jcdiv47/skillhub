@@ -9,8 +9,11 @@ A desktop app built with [Native Shell](https://nsh.dev) (NSH), in Rust.
   `~/.skillhub/.agents/skills/<name>`, and the CLI records its source and commit in
   `~/.skillhub/skills-lock.json`. SkillHub's own settings are in `~/.skillhub/skillhub.json`.
 - **Updates use the same command.** Running it again in the hub is the update. SkillHub
-  asks GitHub what changed since the recorded commit and shows the diff. It keeps a copy
-  of the skill before each update so you can undo it.
+  checks GitHub for a new version as the CLI does for global skills: GitHub's id for the
+  skill's folder, against the one recorded at install (from `~/.agents/.skill-lock.json`
+  for adopted skills, or from the hub copy itself when none was recorded). A skill's page
+  can also reinstall it. A skill with no recorded source takes the global lock's entry of
+  its name, or the GitHub repository you give in **Set source…**. It keeps a copy of the skill before each update so you can undo it.
 - **Links, not copies.** Each skill's page has a chip for every place it could be linked:
   the global folders (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`,
   `~/.pi/agent/skills`) and each project you add. A project link goes in its
@@ -49,7 +52,7 @@ ditto build/SkillHub.app /Applications/SkillHub.app
 ```
 
 - `src/core` is the hub without UI: scanning, links, adopting, the CLI and GitHub's
-  comparison. It is plain Rust, tested as such.
+  update check. It is plain Rust, tested as such.
 - `src/store.rs` holds the app's state and commands.
 - `src/ui` is the app's component library.
 - `src/shell.rs` and `src/pages` are the window.
@@ -60,5 +63,5 @@ To try it without touching your own skills, point it somewhere else:
 
 ```sh
 SKILLHUB_USER_HOME=/tmp/fx/home nsh run  # its hub is /tmp/fx/home/.skillhub
-SKILLHUB_PAGE=matrix nsh run      # open on a page: updates, matrix, files, add, palette, target:<id>
+SKILLHUB_PAGE=matrix nsh run      # open on a page: updates, matrix, add, palette, target:<id>, skill:<name>
 ```
