@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::install::{self, Request};
-use super::updates::{self, Check};
+use super::updates::{self, Check, Update};
 use super::*;
 
 /// A fresh folder under the system's temporary folder, removed when dropped.
@@ -177,14 +177,39 @@ fn repairs_a_broken_link_to_the_hubs_skill() {
 }
 
 #[test]
-fn undo_puts_back_the_copy_kept_before_an_update() {
+fn undo_puts_back_the_copy_kept_before_an_update_and_its_lock_entry() {
     let t = Temp::new("undo");
     let p = places(&t);
+    let lock = |commit: &str| {
+        format!(
+            r#"{{"version":2,"skills":{{"tdd":{{"source":"o/r","commit":"{commit}","sourceType":"github","skillPath":"skills/tdd/SKILL.md","computedHash":"{commit}-hash"}},"other":{{"source":"o/r","commit":"zzz"}}}}}}"#
+        )
+    };
     skill(&p.store(), "tdd", "Before.");
+    fs::write(p.hub.join("skills-lock.json"), lock("aaa")).unwrap();
     let backup = ops::back_up(&p, "tdd", Some("aaa".into())).unwrap();
+    // The CLI replaces the folder and moves the lock to the newer commit.
     skill(&p.store(), "tdd", "After.");
+    fs::write(p.hub.join("skills-lock.json"), lock("bbb")).unwrap();
+    let found = vec![Update {
+        skill: "tdd".into(),
+        repo: "o/r".into(),
+        from: "aaa".into(),
+        to: "bbb".into(),
+        files: Vec::new(),
+    }];
+    assert!(updates::still_pending(found.clone(), &scan(&p)).is_empty());
+
     ops::undo(&p, &backup).unwrap();
-    assert_eq!(scan(&p).skill("tdd").unwrap().description, "Before.");
+    let s = scan(&p);
+    let tdd = s.skill("tdd").unwrap();
+    assert_eq!(tdd.description, "Before.");
+    assert_eq!(tdd.source.as_ref().unwrap().commit.as_deref(), Some("aaa"));
+    // The last check's update applies again; the rest of the lock is as the CLI left it.
+    assert_eq!(updates::still_pending(found, &s).len(), 1);
+    let text = fs::read_to_string(p.hub.join("skills-lock.json")).unwrap();
+    assert!(text.contains("aaa-hash") && text.contains("zzz"));
+    assert!(text.find("\"tdd\"").unwrap() < text.find("\"other\"").unwrap());
     assert!(Config::load(&p.hub).history.is_empty());
 }
 

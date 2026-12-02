@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::config::{Config, HISTORY, HistoryEntry, Record, RecordSource};
+use super::scan::hub_lock;
 use super::{Entry, EntryState, Places, Snapshot, now_ms};
 
 fn err(msg: impl Into<String>) -> io::Error {
@@ -165,6 +166,43 @@ pub fn links_of(snapshot: &Snapshot, skill: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A skill's entry in the hub's lock file, as the CLI wrote it.
+fn lock_entry(hub: &Path, skill: &str) -> Option<serde_json::Value> {
+    let text = fs::read_to_string(hub_lock(hub)).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json.get("skills")?.get(skill).cloned()
+}
+
+/// Sets a skill's entry in the hub's lock file, or removes it, keeping the rest as it was.
+fn set_lock_entry(hub: &Path, skill: &str, entry: Option<serde_json::Value>) -> io::Result<()> {
+    let path = hub_lock(hub);
+    let mut json: serde_json::Value = match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| err(format!("{}: {e}", path.display())))?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && entry.is_none() => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::json!({ "version": 2, "skills": {} }),
+        Err(e) => return Err(e),
+    };
+    let skills = json
+        .as_object_mut()
+        .ok_or_else(|| err(format!("{}: not a lock file", path.display())))?
+        .entry("skills")
+        .or_insert_with(|| serde_json::json!({}));
+    let Some(skills) = skills.as_object_mut() else {
+        return Err(err(format!("{}: not a lock file", path.display())));
+    };
+    match entry {
+        Some(e) => {
+            skills.insert(skill.to_owned(), e);
+        }
+        None => {
+            skills.remove(skill);
+        }
+    }
+    let mut text = serde_json::to_string_pretty(&json).map_err(|e| err(e.to_string()))?;
+    text.push('\n');
+    fs::write(&path, text)
+}
+
 /// Remembers a skill just installed.
 pub fn record_install(places: &Places, names: &[String]) -> io::Result<()> {
     let now = now_ms();
@@ -191,6 +229,7 @@ pub fn back_up(places: &Places, skill: &str, from: Option<String>) -> io::Result
         to: None,
         at: now_ms(),
         backup: backup.clone(),
+        lock: lock_entry(&places.hub, skill),
     };
     let dropped = Config::edit(&places.hub, |c| {
         c.history.insert(0, entry);
@@ -211,8 +250,8 @@ pub fn note_update(places: &Places, backup: &Path, to: Option<String>) -> io::Re
     })
 }
 
-/// Puts a skill back as it was before an update. The lock file keeps the newer commit, so the
-/// next check offers the update again.
+/// Puts a skill back as it was before an update, its lock entry too, so the lock names the
+/// commit the folder holds and the update is offered again.
 pub fn undo(places: &Places, backup: &Path) -> io::Result<()> {
     let config = Config::load(&places.hub);
     let Some(entry) = config.history.iter().find(|h| h.backup == backup) else {
@@ -226,6 +265,7 @@ pub fn undo(places: &Places, backup: &Path) -> io::Result<()> {
         fs::remove_dir_all(&dir)?;
     }
     fs::rename(&staged, &dir)?;
+    set_lock_entry(&places.hub, &entry.skill, entry.lock.clone())?;
     Config::edit(&places.hub, |c| c.history.retain(|h| h.backup != backup))?;
     let _ = fs::remove_dir_all(backup);
     Ok(())

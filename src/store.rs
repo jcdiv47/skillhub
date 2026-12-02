@@ -101,8 +101,10 @@ pub fn reload() {
         let read = blocking(move || (scan(&p2), Config::load(&p2.hub))).await;
         match read {
             Ok((snapshot, config)) => batch(|| {
-                // Before any check this run, show what the last one found that still applies.
-                if !updates_state().with_untracked(|u| u.checked || u.checking) {
+                // Show what the last check found that still applies: an update drops out once
+                // its skill reaches the newer commit, and comes back when undone. A check saves
+                // what it found before it reloads, so this never loses its results.
+                if !updates_state().with_untracked(|u| u.checking) {
                     let found = updates::still_pending(config.found.clone(), &snapshot);
                     updates_state().update(|u| u.found = found);
                 }

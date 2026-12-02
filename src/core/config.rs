@@ -78,6 +78,9 @@ pub struct HistoryEntry {
     pub at: u64,
     /// The skill's folder as it was, kept under `<hub>/.history`.
     pub backup: PathBuf,
+    /// The skill's entry in the hub's lock file as it was; none if it had no entry. Undoing
+    /// puts it back, so the lock names the commit the folder holds again.
+    pub lock: Option<serde_json::Value>,
 }
 
 /// How many updates are kept for undoing.

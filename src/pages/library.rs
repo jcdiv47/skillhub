@@ -208,7 +208,8 @@ fn header_row(row: Memo<Option<Row>>) -> impl IntoElement {
         .accessibility_label(move || {
             let (_, label, _, count, collapsed, _) = field();
             Some(SharedString::from(format!(
-                "{label}, {count} skills, {}",
+                "{label}, {count} skill{}, {}",
+                if count == 1 { "" } else { "s" },
                 if collapsed { "collapsed" } else { "expanded" }
             )))
         })

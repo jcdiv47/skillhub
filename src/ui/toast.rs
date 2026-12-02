@@ -63,6 +63,8 @@ pub fn toast_host() -> impl IntoElement {
                 .bg(move || theme().foreground)
                 .shadow_lg()
                 .role(AccessibilityRole::Alert)
+                // Faded out it stays in the tree; screen readers mustn't find a stale message.
+                .accessibility_elements_hidden(move || !shown())
                 .transition_all()
                 .duration(motion::BASE)
                 .ease_out()
