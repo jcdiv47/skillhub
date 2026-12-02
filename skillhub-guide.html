@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage your agent skills in SkillHub</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ink: var(--foreground, light-dark(#1b2521, #ecf2ee));
+    --quiet: var(--muted-foreground, light-dark(#4f6057, #aab8b0));
+    --line: var(--border, light-dark(#c9d5cc, #39463f));
+    --paper: var(--card, light-dark(#f2f7f3, #202a24));
+    --code: var(--code-background, light-dark(#e5eee8, #28352e));
+    --green: color-mix(in srgb, var(--success, light-dark(#216347, #8ddab2)) 64%, var(--ink));
+    --red: color-mix(in srgb, var(--destructive, light-dark(#a83731, #ff9c96)) 70%, var(--ink));
+    --tint: color-mix(in srgb, var(--green) 12%, var(--paper));
+    --radius-local: var(--radius, 10px);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--ink); font: 15px/1.55 var(--font-sans, "Avenir Next", sans-serif); }
+  p, figure, dl, dd { margin: 0; }
+  h1, h2, h3 { margin: 0; line-height: 1.12; }
+  h1, h2 { font-family: Georgia, serif; font-weight: 400; letter-spacing: -.03em; text-wrap: balance; }
+  h1 { font-size: clamp(27px, 5vw, 43px); }
+  h2 { font-size: clamp(24px, 4.4vw, 35px); }
+  h3 { font-size: 15px; }
+  strong, dt { font-weight: 650; }
+  code, kbd, .mono { font-family: var(--font-mono, "SFMono-Regular", Consolas, monospace); }
+  code { font-size: .88em; overflow-wrap: anywhere; }
+  kbd { padding: .08em .35em; color: var(--ink); background: var(--code); border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; font-size: .85em; }
+  a { color: inherit; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ring, var(--green)); outline-offset: 3px; }
+  .guide { padding-block: 12px 10px; }
+  .intro { display: grid; gap: 9px; padding-block: 0 17px; }
+  .intro p, .lede { color: var(--quiet); max-width: 65ch; }
+  .intro h1, .lesson h2 { text-wrap: wrap; }
+  .toc { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 22px; }
+  .toc a { display: grid; gap: 1px; align-content: center; min-height: 47px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); text-decoration: none; overflow-wrap: anywhere; font-size: 13px; line-height: 1.25; }
+  .toc a span:first-child { font-size: 10px; letter-spacing: .08em; color: var(--quiet); }
+  .toc a[aria-current="step"] { border-color: var(--green); background: var(--tint); font-weight: 700; }
+  .toc a[aria-current="step"] span:first-child { color: var(--green); }
+  .toc a:hover, .pager a:hover { background: var(--code); }
+  .lesson:not([hidden]) + .lesson:not([hidden]) { margin-top: 28px; }
+  .lesson { scroll-margin-top: 10px; }
+  .lesson header { display: grid; gap: 8px; margin-bottom: 16px; }
+  .small-label { color: var(--green); font-size: 11px; letter-spacing: .085em; font-weight: 700; }
+  .surface { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-local); background: var(--paper); }
+  .surface + *, .steps + *, .decisions + *, .flow + *, .matrix-wrap + *, .note + *, .lesson > .lede + .note { margin-top: 14px; }
+  figcaption { color: var(--quiet); font-size: 13px; margin-top: 12px; }
+  .map { display: grid; grid-template-columns: minmax(0, 1.12fr) 40px minmax(0, 1fr); align-items: center; }
+  .node { min-width: 0; display: grid; align-content: start; gap: 4px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; }
+  .node strong { overflow-wrap: anywhere; }
+  .node .small-label { line-height: 1.3; }
+  .node-hub { background: var(--tint); border-color: var(--green); padding: 13px 11px; }
+  .node .detail, .folder-tree span { font-size: 12px; color: var(--quiet); }
+  .destinations { display: grid; gap: 6px; }
+  .branch { color: var(--green); text-align: center; font-size: 25px; line-height: 1; }
+  .map-connector { display: grid; align-items: center; align-self: stretch; position: relative; text-align: left; }
+  .map-connector::before, .map-connector::after { content: ""; position: absolute; inset-inline: 19px 0; height: 25%; border-inline-start: 1px solid; }
+  .map-connector::before { top: 25%; border-top: 1px solid; }
+  .map-connector::after { bottom: 25%; border-bottom: 1px solid; }
+  .branch-down { display: none; }
+  .decisions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .decisions div { border-top: 2px solid var(--line); padding: 8px 2px 0; }
+  .decisions dt { font-size: 14px; }
+  .decisions dd { color: var(--quiet); font-size: 13px; margin-top: 3px; }
+  .steps { padding: 0; margin: 0; display: grid; gap: 8px; list-style: none; counter-reset: steps; }
+  .steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 9px; align-items: start; counter-increment: steps; }
+  .steps li::before { content: counter(steps); background: var(--tint); color: var(--green); border: 1px solid var(--line); border-radius: 50%; display: grid; place-items: center; width: 24px; height: 24px; font: 650 12px/1 var(--font-mono, monospace); }
+  .note { border-inline-start: 2px solid var(--green); padding: 3px 0 3px 12px; color: var(--quiet); font-size: 14px; }
+  .note strong { color: var(--ink); }
+  .source-box { display: grid; gap: 7px; }
+  .source-input { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 10px; background: var(--code); border: 1px solid var(--line); border-radius: 6px; }
+  .source-input code { color: var(--ink); }
+  .chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); font-size: 12px; line-height: 1.35; }
+  .on { border-color: var(--green); background: var(--tint); color: var(--green); }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .matrix-wrap { display: grid; gap: 9px; }
+  .matrix-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+  .matrix { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+  .matrix th, .matrix td { padding: 6px 3px; text-align: center; overflow-wrap: anywhere; }
+  .matrix th:first-child { width: 35%; text-align: left; }
+  .matrix thead th { color: var(--quiet); font-size: 12px; }
+  .matrix tbody tr { border-top: 1px solid var(--line); }
+  .matrix tbody th { font-weight: 550; }
+  .matrix-cell { display: inline-grid; justify-items: center; gap: 2px; min-width: min(62px, 100%); min-height: 43px; align-content: center; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: transparent; font-size: 11px; line-height: 1.26; }
+  .matrix-cell:hover:enabled { background: var(--code); }
+  .matrix-cell:disabled { cursor: default; }
+  .matrix-cell [aria-hidden] { font-size: 15px; }
+  .matrix-cell[data-state="linked"], .matrix-cell[data-state="add"] { color: var(--green); }
+  .matrix-cell[data-state="add"], .matrix-cell[data-state="remove"] { border-style: dashed; border-color: currentColor; }
+  .matrix-cell[data-state="remove"] { color: var(--red); }
+  .matrix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .matrix-actions button, .pager a { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font-size: 13px; text-decoration: none; line-height: 1.4; }
+  .matrix-actions button:disabled { opacity: .6; cursor: default; }
+  .matrix-actions .apply, .pager .next { background: var(--tint); border-color: var(--green); }
+  .status { color: var(--quiet); font-size: 13px; min-height: 1.6em; }
+  .flow { display: grid; grid-template-columns: minmax(0, 1fr) 38px minmax(0, 1fr); align-items: stretch; }
+  .flow .branch { align-self: center; }
+  .file-layout { display: grid; grid-template-columns: minmax(0, .74fr) minmax(0, 1.26fr); gap: 12px; }
+  .folder-tree { display: grid; gap: 5px; align-content: start; }
+  .tree-child { padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
+  .spec { background: var(--code); padding: 9px 10px; border-radius: 6px; display: grid; align-content: start; gap: 6px; min-width: 0; }
+  .spec code { display: block; }
+  .diff { display: grid; gap: 5px; }
+  .diff code { display: block; }
+  .diff .minus { color: var(--red); }
+  .diff .plus { color: var(--green); }
+  .fixes { display: grid; gap: 10px; }
+  .fixes div { padding: 0 0 9px; border-bottom: 1px solid var(--line); }
+  .fixes dd { margin-top: 3px; color: var(--quiet); font-size: 14px; }
+  details { border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 10px; }
+  summary { cursor: pointer; font-weight: 650; }
+  details ul, details dl { margin: 7px 0 0; }
+  details ul { padding-inline-start: 1.25em; }
+  details li + li { margin-top: 3px; }
+  .shortcut-list { display: grid; grid-template-columns: max-content 1fr; gap: 5px 10px; }
+  .pager { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 20px; padding-top: 13px; border-top: 1px solid var(--line); }
+  .pager .next { margin-inline-start: auto; }
+  @media (max-width: 560px) {
+    .toc { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @media (max-width: 420px) {
+    .intro { padding-bottom: 12px; }
+    .toc { margin-bottom: 17px; }
+    .toc a { min-height: 42px; padding: 4px 5px; }
+    .surface { padding: 12px; }
+    .map { grid-template-columns: minmax(0, 1fr); }
+    .map > .branch { display: none; }
+    .map > .branch-down { display: block; justify-self: center; padding: 4px 0; }
+    .destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .node { padding: 7px 8px; }
+    .decisions { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+    .decisions div { display: grid; grid-template-columns: 82px 1fr; gap: 7px; padding-top: 6px; border-top-width: 1px; }
+    .decisions dd { margin-top: 0; }
+    .flow { grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr); }
+    .file-layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  }
+</style>
+</head>
+<body>
+<main class="guide">
+  <header class="intro">
+    <h1>Manage your agent skills in SkillHub</h1>
+    <p>Start with one skill. Give it to one agent or project, then learn how to review, update, and fix it.</p>
+  </header>
+
+  <nav class="toc" aria-label="Lessons">
+    <a href="#start"><span class="mono">01</span><span>Start</span></a>
+    <a href="#add"><span class="mono">02</span><span>Add</span></a>
+    <a href="#link"><span class="mono">03</span><span>Link</span></a>
+    <a href="#adopt"><span class="mono">04</span><span>Adopt</span></a>
+    <a href="#inspect"><span class="mono">05</span><span>Inspect</span></a>
+    <a href="#update"><span class="mono">06</span><span>Update</span></a>
+    <a href="#fix"><span class="mono">07</span><span>Fix</span></a>
+  </nav>
+
+  <section class="lesson" id="start" aria-labelledby="start-title">
+    <header>
+      <h2 id="start-title" tabindex="-1">One skill can serve several places</h2>
+      <p class="lede">A skill is a folder of reusable instructions. Its main file, <code>SKILL.md</code>, gives your agent a repeatable way to do a task, like drafting release notes.</p>
+    </header>
+    <figure class="surface">
+      <div class="map">
+        <div class="node node-hub">
+          <span class="small-label">HUB STORE</span>
+          <strong class="mono">release-notes/</strong>
+          <span class="detail"><code>SKILL.md</code> and supporting files</span>
+        </div>
+        <span class="branch map-connector" aria-hidden="true">←</span>
+        <span class="branch branch-down" aria-hidden="true">↑</span>
+        <div class="destinations">
+          <div class="node"><span class="small-label">GLOBAL</span><strong>Codex</strong><span class="detail">Link to the skill</span></div>
+          <div class="node"><span class="small-label">PROJECT</span><strong>shop-demo</strong><span class="detail">Link to the same skill</span></div>
+        </div>
+      </div>
+      <figcaption>Both links point to the folder in the Hub store. Editing that folder changes what both destinations can read. <code>release-notes</code> and <code>shop-demo</code> are examples throughout this guide.</figcaption>
+    </figure>
+    <dl class="decisions">
+      <div><dt>Add</dt><dd>Bring a skill from a source into <strong>All skills</strong>.</dd></div>
+      <div><dt>Link</dt><dd>Make a hub skill available in a folder your agent reads.</dd></div>
+      <div><dt>Adopt</dt><dd>Bring an existing agent or project skill under SkillHub’s management.</dd></div>
+    </dl>
+    <p class="note"><strong>Find your bearings.</strong> Open <strong>All skills</strong> to see the hub’s collection. The <strong>Global</strong> and <strong>Projects</strong> sections show what each destination can see.</p>
+  </section>
+
+  <section class="lesson" id="add" aria-labelledby="add-title">
+    <header>
+      <h2 id="add-title" tabindex="-1">Add one skill from a source</h2>
+      <p class="lede">Start with a skill you can try on a real task. SkillHub uses <code>npx</code> from Node.js to find and install skills.</p>
+    </header>
+    <figure class="surface source-box">
+      <h3>Add skills</h3>
+      <div class="source-input"><code>npx skills add owner/repo --skill release-notes</code><span class="chip">Find skills</span></div>
+      <figcaption>Example input. Replace <code>owner/repo</code> and <code>release-notes</code> with the repository and skill you want.</figcaption>
+    </figure>
+    <ol class="steps">
+      <li><span>Open <strong>Add skills…</strong> with <kbd>⌘N</kbd>. Paste an install command, <code>owner/repo</code>, a GitHub URL, or a local folder that contains a skill.</span></li>
+      <li><span>Press <kbd>Return</kbd> or click <strong>Find skills</strong>. The first search can take longer while SkillHub downloads the skills CLI. Review the checked skills and pick the one you want.</span></li>
+      <li><span>Use <strong>Link into</strong> to choose where the skill should appear. Clear the selected destinations to keep it in the hub for now. For a project destination, add the project in the sidebar first.</span></li>
+      <li><span>Click <strong>Add 1 skill</strong>. Select it in <strong>All skills</strong> and check <strong>Overview → Linked in</strong> to see where it landed.</span></li>
+    </ol>
+  </section>
+
+  <section class="lesson" id="link" aria-labelledby="link-title">
+    <header>
+      <h2 id="link-title" tabindex="-1">Choose where the skill is available</h2>
+      <p class="lede">Use a global destination for a skill you want across projects. Use a project destination for a skill meant for that codebase.</p>
+    </header>
+    <ol class="steps">
+      <li><span>For a project, use <strong>Projects → Add project…</strong> and pick the project root. This adds the destination to the sidebar.</span></li>
+      <li><span>For a single change, open a skill’s <strong>Overview → Linked in</strong>. Clicking a destination chip links or unlinks the skill immediately.</span></li>
+      <li><span>To change several links, open <strong>Link matrix</strong> (<kbd>⌘3</kbd>). Click the cells you want to change, then click <strong>Apply</strong>. Click <strong>Discard</strong> to clear the pending changes.</span></li>
+    </ol>
+
+    <figure class="surface matrix-wrap">
+      <div class="matrix-head"><h3>Practice in the link matrix</h3><span class="chip">Demo data</span></div>
+      <p id="matrix-instructions">Make <code>release-notes</code> project-only. Click its Codex and shop-demo cells, then apply both changes.</p>
+      <table class="matrix" aria-describedby="matrix-instructions">
+        <thead><tr><th scope="col">Skill</th><th scope="col">Codex</th><th scope="col">shop-demo</th></tr></thead>
+        <tbody>
+          <tr>
+            <th scope="row"><code>release-notes</code></th>
+            <td><button type="button" class="matrix-cell" disabled data-skill="release-notes" data-place="Codex" data-state="linked"><span aria-hidden="true">✓</span><span>Linked</span></button></td>
+            <td><button type="button" class="matrix-cell" disabled data-skill="release-notes" data-place="shop-demo" data-state="off"><span aria-hidden="true">·</span><span>Off</span></button></td>
+          </tr>
+          <tr>
+            <th scope="row"><code>ui-review</code></th>
+            <td><button type="button" class="matrix-cell" disabled data-skill="ui-review" data-place="Codex" data-state="off"><span aria-hidden="true">·</span><span>Off</span></button></td>
+            <td><button type="button" class="matrix-cell" disabled data-skill="ui-review" data-place="shop-demo" data-state="linked"><span aria-hidden="true">✓</span><span>Linked</span></button></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="matrix-actions" hidden>
+        <button class="apply" type="button" disabled>Apply</button>
+        <button class="discard" type="button" disabled>Discard</button>
+        <button class="reset" type="button" disabled>Reset demo</button>
+      </div>
+      <p class="status" role="status">Selecting a linked cell marks it for removal. Selecting an off cell marks it to be linked.</p>
+    </figure>
+    <p class="note"><strong>Verify with your agent.</strong> Open the destination in SkillHub and check its <strong>Linked</strong> section. Start a fresh agent session in the right project and try a concrete request like “Use the release-notes skill to draft a changelog from the last three commits.”</p>
+  </section>
+
+  <section class="lesson" id="adopt" aria-labelledby="adopt-title">
+    <header>
+      <h2 id="adopt-title" tabindex="-1">Bring in a skill you already have</h2>
+      <p class="lede">Adopt is for a skill your agent can already see in a global or project folder that SkillHub scans.</p>
+    </header>
+    <figure class="surface">
+      <div class="flow">
+        <div class="node"><span class="small-label">BEFORE</span><strong class="mono">release-notes/</strong><span class="detail">Skill folder in the agent’s destination</span></div>
+        <span class="branch" aria-hidden="true">→</span>
+        <div class="node node-hub"><span class="small-label">AFTER ADOPT</span><strong class="mono">release-notes/</strong><span class="detail">Skill folder in the hub, with a link at the old location</span></div>
+      </div>
+      <figcaption>The existing location still leads to the skill. You can now manage its links from the hub.</figcaption>
+    </figure>
+    <ol class="steps">
+      <li><span>In the sidebar, open the relevant destination under <strong>Global</strong> or <strong>Projects</strong>.</span></li>
+      <li><span>Find the skill under <strong>Not in the hub</strong> and click <strong>Adopt</strong>. The page also offers <strong>Adopt all</strong> when there are several entries.</span></li>
+      <li><span>Check that it appears under <strong>Linked</strong> for that destination and in <strong>All skills</strong>. SkillHub keeps source metadata when it finds it in the relevant lock file.</span></li>
+    </ol>
+    <p class="note"><strong>Same name in the hub?</strong> Compare the two folders. If they’re separate versions you want to keep, rename one before adopting.</p>
+  </section>
+
+  <section class="lesson" id="inspect" aria-labelledby="inspect-title">
+    <header>
+      <h2 id="inspect-title" tabindex="-1">Read the instructions your agent gets</h2>
+      <p class="lede">Open <strong>All skills → a skill → Files</strong>. Start with <code>SKILL.md</code>, then follow any references it makes to other files or scripts.</p>
+    </header>
+    <figure class="surface file-layout">
+      <div class="folder-tree">
+        <strong class="mono">release-notes/</strong>
+        <div class="tree-child"><code>SKILL.md</code><br><span>Instructions and metadata</span></div>
+        <div class="tree-child"><code>references/</code><br><span>Example supporting folder</span></div>
+      </div>
+      <div class="spec">
+        <span class="small-label">EXAMPLE SKILL.MD</span>
+        <code>---<br>name: release-notes<br>description: Draft a changelog from commits.<br>---</code>
+        <code>Group changes by feature and fix.<br>Flag any breaking changes.</code>
+      </div>
+    </figure>
+    <dl class="decisions">
+      <div><dt>Source</dt><dd>See the raw file, including the metadata at the top of <code>SKILL.md</code>.</dd></div>
+      <div><dt>Preview</dt><dd>Read the rendered instructions in Markdown files.</dd></div>
+      <div><dt>Open in editor</dt><dd>Edit the selected file or open the skill folder with <kbd>⌘O</kbd>.</dd></div>
+    </dl>
+    <p class="lede">The skill’s <strong>Overview</strong> shows its source when recorded. The arrow beside <strong>Open in…</strong> lets you choose an editor, Terminal, or Finder. Use the <strong>More</strong> menu to copy the folder path or the install command for a skill with a source.</p>
+    <p class="note"><strong>Making a skill your own?</strong> Save edits in your editor and press <kbd>⌘R</kbd> in SkillHub to reread the hub. Every linked destination points to those edits. For your first custom skill, make a named folder with a <code>SKILL.md</code> like the example and add that folder as the source.</p>
+  </section>
+
+  <section class="lesson" id="update" aria-labelledby="update-title">
+    <header>
+      <h2 id="update-title" tabindex="-1">Review updates before applying them</h2>
+      <p class="lede">SkillHub uses the recorded GitHub version to see what changed upstream. The diff shows the lines that were removed and added.</p>
+    </header>
+    <figure class="surface diff">
+      <h3><code>release-notes/SKILL.md</code></h3>
+      <code class="minus">− Write one list for all changes.</code>
+      <code class="plus">+ Group changes by feature and fix.</code>
+      <figcaption>Example diff. The new version changes how the agent groups the changelog.</figcaption>
+    </figure>
+    <ol class="steps">
+      <li><span>Open <strong>Updates</strong> (<kbd>⌘2</kbd>) and click <strong>Check now</strong>. Expand a skill’s row to read its changes.</span></li>
+      <li><span>Click <strong>Update</strong> for the skill you reviewed, or <strong>Update all</strong> to apply all available updates. SkillHub reinstalls the skill in the hub and keeps its links in place.</span></li>
+      <li><span>Try a small task with the updated skill. To restore the previous version, open <strong>Recently updated</strong> on the Updates page and click <strong>Undo</strong> beside the update.</span></li>
+    </ol>
+    <p class="note"><strong>Some skills can’t be checked.</strong> Update checks need a GitHub source and a recorded version. Edit hand-written skills in your editor. Undo restores the saved folder and its lock entry, with history for up to ten updates across the hub.</p>
+  </section>
+
+  <section class="lesson" id="fix" aria-labelledby="fix-title">
+    <header>
+      <h2 id="fix-title" tabindex="-1">Find problems and clean up</h2>
+      <p class="lede">Start with the destination in the sidebar. Its page shows what’s linked, what’s broken, and which skills sit outside the hub.</p>
+    </header>
+    <dl class="fixes">
+      <div><dt>A link is broken</dt><dd>Under <strong>Broken links</strong>, click <strong>Repair</strong> when the hub has a skill of the same name. Use <strong>Remove link</strong> to clear a stale pointer.</dd></div>
+      <div><dt>The agent can’t find the skill</dt><dd>Check that the destination lists it under <strong>Linked</strong> and the skill has a <code>SKILL.md</code> with a clear name and description. Confirm the destination folder is one your agent reads, then try a fresh agent session from the project root.</dd></div>
+      <div><dt>You want to disable a skill in one place</dt><dd>Use <strong>Unlink</strong> on the destination page or toggle its chip in the skill’s Overview. The skill stays in the hub and any other destinations keep their links.</dd></div>
+      <div><dt>You’re done with a project or skill</dt><dd><strong>Remove from list</strong> hides a project from SkillHub and leaves its folders and links on disk. To delete a hub skill, use its <strong>More → Move to Trash…</strong> action. The confirmation gives the number of links SkillHub found to remove.</dd></div>
+      <div><dt>Add skills can’t find <code>npx</code></dt><dd>Install Node.js, check <code>npx --version</code> in your terminal, and reopen SkillHub before retrying.</dd></div>
+    </dl>
+    <details>
+      <summary>Where SkillHub puts links</summary>
+      <ul>
+        <li><strong>Claude Code</strong> <code>~/.claude/skills</code></li>
+        <li><strong>Agents</strong> <code>~/.agents/skills</code></li>
+        <li><strong>Codex</strong> <code>~/.codex/skills</code></li>
+        <li><strong>Pi</strong> <code>~/.pi/agent/skills</code></li>
+        <li><strong>Projects</strong> SkillHub uses the first existing folder in this order: <code>.claude/skills</code>, <code>.agents/skills</code>, <code>.pi/skills</code>. It uses <code>.claude/skills</code> when none exists. Open the project’s sidebar page to inspect its links by folder.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Mac keyboard shortcuts</summary>
+      <dl class="shortcut-list">
+        <dt><kbd>⌘K</kbd></dt><dd>Search commands</dd>
+        <dt><kbd>⌘N</kbd></dt><dd>Add skills</dd>
+        <dt><kbd>⌘F</kbd></dt><dd>Filter All skills</dd>
+        <dt><kbd>⌘O</kbd></dt><dd>Open selected skill in editor</dd>
+        <dt><kbd>⌘R</kbd></dt><dd>Reread the hub</dd>
+        <dt><kbd>⌘1</kbd> <kbd>⌘2</kbd> <kbd>⌘3</kbd></dt><dd>All skills, Updates, Link matrix</dd>
+        <dt><kbd>⇧⌘U</kbd></dt><dd>Check for updates</dd>
+      </dl>
+    </details>
+    <details>
+      <summary>What to keep when moving your hub</summary>
+      <p><strong>Hub store</strong> in the sidebar shows the active store path. Keep the full hub folder to retain the skill files, <code>skills-lock.json</code> source and version records, <code>skillhub.json</code> settings, and <code>.history</code> backups. Links point at the original location. If the hub moves, revisit the affected destinations and repair their links.</p>
+    </details>
+  </section>
+
+  <nav class="pager" aria-label="Go to the next or previous lesson" hidden>
+    <a class="previous" href="#start" hidden>← Start</a>
+    <a class="next" href="#add">Add →</a>
+  </nav>
+</main>
+<script>
+  (() => {
+    const lessons = Array.from(document.querySelectorAll('.lesson'));
+    const links = Array.from(document.querySelectorAll('.toc a'));
+    const pager = document.querySelector('.pager');
+    const previous = pager.querySelector('.previous');
+    const next = pager.querySelector('.next');
+
+    function show(index, moveFocus = false) {
+      lessons.forEach((lesson, position) => {
+        lesson.hidden = position !== index;
+        if (position === index) {
+          links[position].setAttribute('aria-current', 'step');
+        } else {
+          links[position].removeAttribute('aria-current');
+        }
+      });
+      previous.hidden = index === 0;
+      if (index > 0) {
+        previous.hash = lessons[index - 1].id;
+        previous.textContent = '← ' + links[index - 1].lastElementChild.textContent;
+      }
+      const following = (index + 1) % lessons.length;
+      next.hash = lessons[following].id;
+      next.textContent = following === 0 ? 'Back to start ↺' : links[following].lastElementChild.textContent + ' →';
+      if (moveFocus) lessons[index].querySelector('h2').focus();
+    }
+
+    document.querySelectorAll('.toc a, .pager a').forEach(link => {
+      link.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        show(lessons.findIndex(lesson => '#' + lesson.id === link.hash), true);
+      });
+    });
+
+    show(Math.max(0, lessons.findIndex(lesson => '#' + lesson.id === location.hash)));
+    pager.hidden = false;
+  })();
+
+  (() => {
+    const demo = document.querySelector('.matrix-wrap');
+    const cells = Array.from(demo.querySelectorAll('.matrix-cell'), button => ({
+      button,
+      initial: button.dataset.state === 'linked',
+      linked: button.dataset.state === 'linked',
+      pending: false
+    }));
+    const actions = demo.querySelector('.matrix-actions');
+    const apply = demo.querySelector('.apply');
+    const discard = demo.querySelector('.discard');
+    const reset = demo.querySelector('.reset');
+    const status = demo.querySelector('.status');
+    const marks = {
+      off: ['·', 'Off'],
+      linked: ['✓', 'Linked'],
+      add: ['+', 'Will link'],
+      remove: ['−', 'Will unlink']
+    };
+
+    function draw(message) {
+      cells.forEach(({ button, linked, pending }) => {
+        const state = pending ? (linked ? 'remove' : 'add') : (linked ? 'linked' : 'off');
+        const [symbol, label] = marks[state];
+        button.dataset.state = state;
+        button.children[0].textContent = symbol;
+        button.children[1].textContent = label;
+        button.setAttribute('aria-label', button.dataset.skill + ' in ' + button.dataset.place + ', ' + label);
+      });
+      const count = cells.filter(cell => cell.pending).length;
+      apply.textContent = count ? 'Apply ' + count + (count === 1 ? ' change' : ' changes') : 'Apply';
+      apply.disabled = discard.disabled = count === 0;
+      reset.disabled = !cells.some(cell => cell.pending || cell.linked !== cell.initial);
+      status.textContent = message || (count ? count + (count === 1 ? ' change pending.' : ' changes pending.') : 'No changes pending.');
+    }
+
+    cells.forEach(cell => {
+      cell.button.disabled = false;
+      cell.button.addEventListener('click', () => {
+        cell.pending = !cell.pending;
+        draw();
+      });
+    });
+    apply.addEventListener('click', () => {
+      const firstChanged = cells.find(cell => cell.pending);
+      cells.forEach(cell => {
+        if (cell.pending) cell.linked = !cell.linked;
+        cell.pending = false;
+      });
+      const isProjectOnly = !cells[0].linked && cells[1].linked;
+      draw(isProjectOnly ? 'Applied. release-notes is now linked only to shop-demo.' : 'Applied. The matrix shows your new links.');
+      firstChanged.button.focus();
+    });
+    discard.addEventListener('click', () => {
+      cells.forEach(cell => { cell.pending = false; });
+      draw('Pending changes cleared.');
+      cells[0].button.focus();
+    });
+    reset.addEventListener('click', () => {
+      cells.forEach(cell => {
+        cell.linked = cell.initial;
+        cell.pending = false;
+      });
+      draw('Demo reset.');
+      cells[0].button.focus();
+    });
+
+    actions.hidden = false;
+    draw();
+  })();
+</script>
+</body>
+</html>
