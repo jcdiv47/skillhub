@@ -1,149 +1,241 @@
-//! Whether a skill changed upstream: GitHub's comparison of the commit it was installed from
-//! with the repository's head, narrowed to the skill's folder. One request per repository and
-//! commit, however many skills it gave.
+//! Whether a skill has a new version upstream, checked the way the `skills` CLI checks global
+//! skills: GitHub's id for the skill's folder (its git tree hash) now, against the one it was
+//! installed at. Any change to a file in the folder changes the id; changes elsewhere in the
+//! repository don't. One request per repository, however many skills it gave.
+//!
+//! A skill whose id wasn't recorded (installed into the hub before the app kept them) is
+//! compared by the id of its folder in the hub, computed as Git would.
+
+use std::io;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 
 use super::{HubSkill, Snapshot};
 
-/// A file of a skill that changed upstream.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileChange {
-    /// Its path inside the skill.
-    pub path: String,
-    pub additions: u32,
-    pub deletions: u32,
-    /// The unified diff GitHub gave, when it gave one.
-    pub patch: Option<String>,
-}
-
-/// A skill that changed upstream.
+/// A skill with a new version upstream.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Update {
     pub skill: String,
     pub repo: String,
-    pub from: String,
+    /// The folder hash it has, when known.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// The folder hash upstream.
     pub to: String,
-    pub files: Vec<FileChange>,
 }
 
-/// The updates found last time that still apply: the skill is still at the commit they start
-/// from.
+/// The updates found last time that still apply: the skill is still in the hub, and hasn't
+/// reached the version found.
 pub fn still_pending(found: Vec<Update>, snapshot: &Snapshot) -> Vec<Update> {
     found
         .into_iter()
         .filter(|u| {
-            snapshot
-                .skill(&u.skill)
-                .and_then(|k| k.source.as_ref())
-                .and_then(|s| s.commit.as_deref())
-                == Some(u.from.as_str())
+            snapshot.skill(&u.skill).is_some_and(|k| {
+                k.source.as_ref().and_then(|s| s.folder_hash.as_deref()) != Some(u.to.as_str())
+            })
         })
         .collect()
 }
 
-impl Update {
-    pub fn additions(&self) -> u32 {
-        self.files.iter().map(|f| f.additions).sum()
-    }
-
-    pub fn deletions(&self) -> u32 {
-        self.files.iter().map(|f| f.deletions).sum()
-    }
+/// A skill to check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub name: String,
+    /// Its folder in the repository; empty at the root.
+    pub dir: String,
+    /// Its folder hash: the one recorded, or, once [`fill_local`] ran, the hub copy's.
+    pub hash: Option<String>,
+    /// Its folder in the hub.
+    pub path: PathBuf,
 }
 
-/// One request: a repository at a commit, and the skills installed from it.
+/// One request: a repository at a branch (none: its default), and the skills installed from it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Check {
     pub repo: String,
-    pub commit: String,
-    /// Each skill's name and its folder in the repository.
-    pub skills: Vec<(String, String)>,
+    pub git_ref: Option<String>,
+    pub skills: Vec<Item>,
 }
 
 impl Check {
     pub fn url(&self) -> String {
+        let git_ref = self.git_ref.as_deref().unwrap_or("HEAD").replace('/', "%2F");
         format!(
-            "https://api.github.com/repos/{}/compare/{}...HEAD",
-            self.repo, self.commit
+            "https://api.github.com/repos/{}/git/trees/{git_ref}?recursive=1",
+            self.repo
         )
     }
 }
 
-/// The requests that check every skill installed from GitHub at a known commit.
+/// The requests that check every skill installed from GitHub.
 pub fn checks(snapshot: &Snapshot) -> Vec<Check> {
     let mut out: Vec<Check> = Vec::new();
     for skill in &snapshot.skills {
-        let Some((repo, commit, dir)) = checkable(skill) else {
+        let Some((repo, git_ref, item)) = checkable(skill) else {
             continue;
         };
-        match out.iter_mut().find(|c| c.repo == repo && c.commit == commit) {
-            Some(c) => c.skills.push((skill.name.clone(), dir)),
+        match out.iter_mut().find(|c| c.repo == repo && c.git_ref == git_ref) {
+            Some(c) => c.skills.push(item),
             None => out.push(Check {
                 repo,
-                commit,
-                skills: vec![(skill.name.clone(), dir)],
+                git_ref,
+                skills: vec![item],
             }),
         }
     }
     out
 }
 
-fn checkable(skill: &HubSkill) -> Option<(String, String, String)> {
-    let source = skill.source.as_ref()?;
-    Some((source.github_repo()?, source.commit.clone()?, source.skill_dir()?))
+/// Whether a skill can be checked: it came from GitHub, and the lock says where in the repo.
+pub fn is_checkable(skill: &HubSkill) -> bool {
+    checkable(skill).is_some()
 }
 
-/// Reads GitHub's comparison into the updates of the check's skills.
-pub fn parse_compare(check: &Check, body: &str) -> Result<Vec<Update>, String> {
+fn checkable(skill: &HubSkill) -> Option<(String, Option<String>, Item)> {
+    let source = skill.source.as_ref()?;
+    let item = Item {
+        name: skill.name.clone(),
+        dir: source.skill_dir()?,
+        hash: source.folder_hash.clone(),
+        path: skill.dir.clone(),
+    };
+    Some((source.github_repo()?, source.git_ref.clone(), item))
+}
+
+/// Gives each skill with no recorded folder hash its hub copy's. Reads the disk: call it off
+/// the UI thread.
+pub fn fill_local(checks: &mut [Check]) {
+    for item in checks.iter_mut().flat_map(|c| &mut c.skills) {
+        if item.hash.is_none() {
+            item.hash = tree_hash(&item.path).ok().flatten();
+        }
+    }
+}
+
+/// What one request found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    pub updates: Vec<Update>,
+    /// Skills whose folder the repository no longer has, as messages.
+    pub missing: Vec<String>,
+}
+
+/// Reads GitHub's tree of the repository into the check's updates.
+pub fn parse_tree(check: &Check, body: &str) -> Result<Checked, String> {
     let json: serde_json::Value =
         serde_json::from_str(body).map_err(|e| format!("GitHub answered something else: {e}"))?;
     if let Some(message) = json.get("message").and_then(|m| m.as_str()) {
         return Err(format!("GitHub: {message}"));
     }
-    let head = json
-        .get("commits")
-        .and_then(|c| c.as_array())
-        .and_then(|c| c.last())
-        .and_then(|c| c.get("sha"))
+    let root = json
+        .get("sha")
         .and_then(|s| s.as_str())
-        .unwrap_or(&check.commit)
-        .to_owned();
-    let files = json
-        .get("files")
-        .and_then(|f| f.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let mut out = Vec::new();
-    for (skill, dir) in &check.skills {
-        let prefix = if dir.is_empty() {
-            String::new()
-        } else {
-            format!("{dir}/")
-        };
-        let changed: Vec<FileChange> = files
-            .iter()
-            .filter_map(|f| {
-                let name = f.get("filename")?.as_str()?;
-                let path = name.strip_prefix(&prefix)?;
-                let count = |k: &str| f.get(k).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                Some(FileChange {
-                    path: path.to_owned(),
-                    additions: count("additions"),
-                    deletions: count("deletions"),
-                    patch: f.get("patch").and_then(|p| p.as_str()).map(str::to_owned),
-                })
-            })
-            .collect();
-        if !changed.is_empty() {
-            out.push(Update {
-                skill: skill.clone(),
+        .ok_or("GitHub sent no tree.")?;
+    let entries = json.get("tree").and_then(|t| t.as_array()).cloned().unwrap_or_default();
+    let truncated = json.get("truncated").and_then(|t| t.as_bool()).unwrap_or(false);
+    let folder = |dir: &str| -> Option<String> {
+        if dir.is_empty() {
+            return Some(root.to_owned());
+        }
+        entries.iter().find_map(|e| {
+            (e.get("type")?.as_str()? == "tree" && e.get("path")?.as_str()? == dir)
+                .then(|| e.get("sha")?.as_str().map(str::to_owned))?
+        })
+    };
+    let mut out = Checked::default();
+    for item in &check.skills {
+        match folder(&item.dir) {
+            Some(now) if item.hash.as_deref() != Some(now.as_str()) => out.updates.push(Update {
+                skill: item.name.clone(),
                 repo: check.repo.clone(),
-                from: check.commit.clone(),
-                to: head.clone(),
-                files: changed,
-            });
+                from: item.hash.clone(),
+                to: now,
+            }),
+            Some(_) => {}
+            None if truncated => out.missing.push(format!(
+                "{}: {} is too large for GitHub to list.",
+                item.name, check.repo
+            )),
+            None => out.missing.push(format!(
+                "{}: {} no longer has {}.",
+                item.name,
+                check.repo,
+                if item.dir.is_empty() { "it" } else { &item.dir }
+            )),
         }
     }
     Ok(out)
+}
+
+/// A folder's git tree hash, as Git computes it for a commit holding the folder; none for a
+/// folder with no files (Git doesn't keep empty folders).
+pub fn tree_hash(dir: &Path) -> io::Result<Option<String>> {
+    Ok(tree_id(dir)?.map(|id| hex(&id)))
+}
+
+fn tree_id(dir: &Path) -> io::Result<Option<[u8; 20]>> {
+    // (name as Git sorts it, mode, name, id)
+    let mut entries: Vec<(Vec<u8>, &str, String, [u8; 20])> = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // Never in a repository: Git's own folder, and the Finder's.
+        if name == ".git" || name == ".DS_Store" {
+            continue;
+        }
+        let path = entry.path();
+        let meta = std::fs::symlink_metadata(&path)?;
+        let (mode, id) = if meta.file_type().is_symlink() {
+            let target = std::fs::read_link(&path)?;
+            ("120000", object("blob", target.to_string_lossy().as_bytes()))
+        } else if meta.is_dir() {
+            match tree_id(&path)? {
+                Some(id) => ("40000", id),
+                None => continue,
+            }
+        } else {
+            ("100644", object("blob", &std::fs::read(&path)?))
+        };
+        let mode = if mode == "100644" && is_executable(&meta) { "100755" } else { mode };
+        let mut key = name.as_bytes().to_vec();
+        if mode == "40000" {
+            key.push(b'/');
+        }
+        entries.push((key, mode, name, id));
+    }
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut body = Vec::new();
+    for (_, mode, name, id) in &entries {
+        body.extend_from_slice(format!("{mode} {name}\0").as_bytes());
+        body.extend_from_slice(id);
+    }
+    Ok(Some(object("tree", &body)))
+}
+
+#[cfg(unix)]
+fn is_executable(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(_: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// A git object's id.
+fn object(kind: &str, body: &[u8]) -> [u8; 20] {
+    let mut h = Sha1::new();
+    h.update(format!("{kind} {}\0", body.len()).as_bytes());
+    h.update(body);
+    h.finalize().into()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -50,6 +50,11 @@ pub struct Source {
     pub skill_path: Option<String>,
     /// The commit it was installed from, when the CLI recorded one.
     pub commit: Option<String>,
+    /// The branch or tag it follows, when it was installed from one; otherwise the default.
+    pub git_ref: Option<String>,
+    /// GitHub's id for the skill's folder (its git tree hash) at the version installed: what an
+    /// update check compares with the folder's id now.
+    pub folder_hash: Option<String>,
 }
 
 impl Source {

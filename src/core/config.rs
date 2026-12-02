@@ -44,6 +44,8 @@ pub struct RecordSource {
     pub kind: String,
     pub skill_path: Option<String>,
     pub commit: Option<String>,
+    pub git_ref: Option<String>,
+    pub folder_hash: Option<String>,
 }
 
 impl From<&Source> for RecordSource {
@@ -53,6 +55,8 @@ impl From<&Source> for RecordSource {
             kind: s.kind.clone(),
             skill_path: s.skill_path.clone(),
             commit: s.commit.clone(),
+            git_ref: s.git_ref.clone(),
+            folder_hash: s.folder_hash.clone(),
         }
     }
 }
@@ -64,6 +68,8 @@ impl From<&RecordSource> for Source {
             kind: s.kind.clone(),
             skill_path: s.skill_path.clone(),
             commit: s.commit.clone(),
+            git_ref: s.git_ref.clone(),
+            folder_hash: s.folder_hash.clone(),
         }
     }
 }
@@ -73,6 +79,7 @@ impl From<&RecordSource> for Source {
 #[serde(default, rename_all = "camelCase")]
 pub struct HistoryEntry {
     pub skill: String,
+    /// The skill's folder hash before the update and after it, when known.
     pub from: Option<String>,
     pub to: Option<String>,
     pub at: u64,

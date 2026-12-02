@@ -35,10 +35,20 @@ pub fn read_lock(path: &Path) -> HashMap<String, Source> {
                     kind: field(v, "sourceType").unwrap_or_else(|| "github".into()),
                     skill_path: field(v, "skillPath"),
                     commit: field(v, "commit"),
+                    git_ref: field(v, "ref"),
+                    // The global lock's `skillFolderHash` is GitHub's tree hash for the folder;
+                    // a project lock's `computedHash` is the CLI's own hash of the files, which
+                    // GitHub doesn't know, so it isn't read.
+                    folder_hash: field(v, "skillFolderHash").filter(|h| is_tree_hash(h)),
                 },
             ))
         })
         .collect()
+}
+
+/// Whether `h` looks like a git object id: 40 hex digits.
+fn is_tree_hash(h: &str) -> bool {
+    h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The hub's lock file, written by the CLI.
@@ -52,13 +62,13 @@ pub fn scan(places: &Places) -> Snapshot {
     let store = places.store();
     let store_real = fs::canonicalize(&store).ok();
     let lock = read_lock(&hub_lock(&places.hub));
+    let global_lock = read_lock(&places.home.join(".agents/.skill-lock.json"));
 
-    let mut skills = read_store(&store, &lock, &config);
+    let mut skills = read_store(&store, &lock, &global_lock, &config);
     skills.sort_by(|a, b| {
         (a.group().is_none(), a.group(), &a.name).cmp(&(b.group().is_none(), b.group(), &b.name))
     });
 
-    let global_lock = read_lock(&places.home.join(".agents/.skill-lock.json"));
     let mut targets: Vec<Target> = Agent::ALL
         .iter()
         .map(|&agent| {
@@ -110,7 +120,12 @@ pub fn project_id(root: &Path) -> String {
     format!("project:{}", root.display())
 }
 
-fn read_store(store: &Path, lock: &HashMap<String, Source>, config: &Config) -> Vec<HubSkill> {
+fn read_store(
+    store: &Path,
+    lock: &HashMap<String, Source>,
+    global_lock: &HashMap<String, Source>,
+    config: &Config,
+) -> Vec<HubSkill> {
     let Ok(dir) = fs::read_dir(store) else {
         return Vec::new();
     };
@@ -122,10 +137,20 @@ fn read_store(store: &Path, lock: &HashMap<String, Source>, config: &Config) -> 
             continue;
         }
         let record = config.skills.get(&name);
-        let source = lock
-            .get(&name)
-            .cloned()
-            .or_else(|| record.and_then(|r| r.source.as_ref()).map(Source::from));
+        let recorded = record.and_then(|r| r.source.as_ref()).map(Source::from);
+        let source = lock.get(&name).cloned().or_else(|| recorded.clone()).map(|mut s| {
+            // The hub's lock has no folder hash: take the one the app recorded at its last
+            // update, else the global lock's, where an adopted skill came from.
+            if s.folder_hash.is_none() {
+                let same = |o: &&Source| o.package == s.package && o.skill_path == s.skill_path;
+                s.folder_hash = recorded
+                    .as_ref()
+                    .filter(same)
+                    .and_then(|o| o.folder_hash.clone())
+                    .or_else(|| global_lock.get(&name).filter(same).and_then(|o| o.folder_hash.clone()));
+            }
+            s
+        });
         let (description, problems) = match fs::read_to_string(path.join("SKILL.md")) {
             Ok(doc) => {
                 let f = parse_frontmatter(&doc);

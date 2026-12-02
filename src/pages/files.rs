@@ -8,7 +8,7 @@ use nsh_core::prelude::*;
 
 use crate::core::{HubSkill, files as core_files, files::Contents, frontmatter};
 use crate::store;
-use crate::ui::{self, Icon, Tone, Type, icon, theme as t};
+use crate::ui::{self, Icon, Type, icon, theme as t};
 
 /// How the chosen file shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +32,6 @@ pub fn files(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
     let contents = resource(chosen_path, |path: PathBuf, _| async move {
         blocking(move || core_files::read(&path)).await.map_err(|e| e.to_string())
     });
-    let changed = move || store::changed_files(&name());
 
     view()
         .flex_row()
@@ -57,13 +56,11 @@ pub fn files(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                         .label("Files")
                         .child(dynamic(move || {
                             let entries = tree.get().unwrap_or_default();
-                            let changed = changed();
                             view()
                                 .gap(px(1.0))
                                 .children(entries.into_iter().map(move |f| {
                                     let rel = f.rel.clone();
-                                    let is_changed = changed.contains_key(&f.rel);
-                                    tree_row(f, chosen, is_changed, move || {
+                                    tree_row(f, chosen, move || {
                                         chosen.set(Some(rel.clone()));
                                     })
                                 }))
@@ -92,10 +89,6 @@ pub fn files(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                                 .number_of_lines(1)
                                 .flex_shrink(1.0),
                         )
-                        .child(when(
-                            move || chosen.get().is_some_and(|c| changed().contains_key(&c)),
-                            || ui::tag(Tone::Warning, "Changed upstream"),
-                        ))
                         .child(view().flex_1())
                         .child(when(
                             move || chosen.get().is_some_and(|c| core_files::language(&c) == "markdown"),
@@ -175,7 +168,6 @@ fn note(message: impl Into<SharedString>) -> impl IntoElement {
 fn tree_row(
     f: core_files::FileEntry,
     chosen: Signal<Option<String>>,
-    changed: bool,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let rel = f.rel.clone();
@@ -210,5 +202,4 @@ fn tree_row(
                 .number_of_lines(1)
                 .text_color(move || theme().foreground),
         )
-        .child(changed.then(|| ui::dot(Tone::Warning).label("Changed upstream")))
 }

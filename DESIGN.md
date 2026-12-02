@@ -23,7 +23,7 @@ in `theme.json` (light and dark); code reads them through `theme()` and `ui::the
 | Accent | `primary`, `primary-soft` | The default commit, the linked state, selection |
 | Update | `warning`, `warning-soft` | A newer version upstream |
 | Broken | `destructive`, `destructive-soft` | Broken links, removing |
-| Code | `code` | Command boxes, the file tree, diffs |
+| Code | `code` | Command boxes, the file tree |
 
 Type (`ui::theme::size`): 11 caption, 12 small, 13 body, 15 large, 22 title; SF Pro, SF Mono for
 paths, commands and commits. Two weights per screen (regular, medium; semibold for titles).
@@ -61,7 +61,6 @@ places. Reduced motion: no scale, no slide; colors change at once.
 | Add | Skills listed after a source resolves | List replaces the "Looking…" line | Same |
 | Add | Installing | The commit button shows "Adding…" and disables; the result arrives as a toast | Same |
 | Updates | Checking | "Check now" disables and says "Checking…" | Same |
-| Updates | A row expands to its diff | Chevron swaps; diff appears below | Same |
 | Matrix | A cell toggles | Cell swaps between rest, will-link and will-unlink looks, `INSTANT` | Instant |
 | Matrix | Apply | Buttons disable while it runs; toast on finish | Same |
 | Project | Adopt / repair / unlink | The row's button disables while it runs; the row moves sections after the read | Same |

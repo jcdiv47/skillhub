@@ -293,21 +293,15 @@
 
   <section class="lesson" id="update" aria-labelledby="update-title">
     <header>
-      <h2 id="update-title" tabindex="-1">Review updates before applying them</h2>
-      <p class="lede">SkillHub uses the recorded GitHub version to see what changed upstream. The diff shows the lines that were removed and added.</p>
+      <h2 id="update-title" tabindex="-1">Keep skills up to date</h2>
+      <p class="lede">SkillHub asks GitHub whether any file in a skill’s folder changed since it was installed, the same check <code>npx skills check</code> makes for global skills.</p>
     </header>
-    <figure class="surface diff">
-      <h3><code>release-notes/SKILL.md</code></h3>
-      <code class="minus">− Write one list for all changes.</code>
-      <code class="plus">+ Group changes by feature and fix.</code>
-      <figcaption>Example diff. The new version changes how the agent groups the changelog.</figcaption>
-    </figure>
     <ol class="steps">
-      <li><span>Open <strong>Updates</strong> (<kbd>⌘2</kbd>) and click <strong>Check now</strong>. Expand a skill’s row to read its changes.</span></li>
-      <li><span>Click <strong>Update</strong> for the skill you reviewed, or <strong>Update all</strong> to apply all available updates. SkillHub reinstalls the skill in the hub and keeps its links in place.</span></li>
+      <li><span>Open <strong>Updates</strong> (<kbd>⌘2</kbd>) and click <strong>Check now</strong>. Each skill with a new version gets a row.</span></li>
+      <li><span>Click <strong>Update</strong> for one skill, or <strong>Update all</strong> to apply all available updates. SkillHub reinstalls the skill in the hub and keeps its links in place.</span></li>
       <li><span>Try a small task with the updated skill. To restore the previous version, open <strong>Recently updated</strong> on the Updates page and click <strong>Undo</strong> beside the update.</span></li>
     </ol>
-    <p class="note"><strong>Some skills can’t be checked.</strong> Update checks need a GitHub source and a recorded version. Edit hand-written skills in your editor. Undo restores the saved folder and its lock entry, with history for up to ten updates across the hub.</p>
+    <p class="note"><strong>Some skills can’t be checked.</strong> Update checks need a GitHub source. To reinstall any skill with a source, click <strong>Reinstall</strong> beside its command on its page. Edit hand-written skills in your editor. Undo restores the saved folder and its lock entry, with history for up to ten updates across the hub.</p>
   </section>
 
   <section class="lesson" id="fix" aria-labelledby="fix-title">

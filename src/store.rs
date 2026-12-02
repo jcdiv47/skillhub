@@ -2,7 +2,7 @@
 //! functions and call the commands; nothing else writes it. Disk work runs off the UI thread,
 //! then the hub is read again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -503,18 +503,24 @@ pub fn update_for(skill: &str) -> Option<Update> {
     updates_state().with(|u| u.found.iter().find(|x| x.skill == skill).cloned())
 }
 
-/// Asks GitHub whether each skill changed since it was installed: one request per repository
-/// and commit. Set `GITHUB_TOKEN` to raise GitHub's hourly limit.
+/// Asks GitHub whether each skill's folder changed since it was installed: one request per
+/// repository. Set `GITHUB_TOKEN` to raise GitHub's hourly limit.
 pub fn check_updates() {
     if updates_state().with_untracked(|u| u.checking) {
         return;
     }
     let Some(s) = snapshot_now() else { return };
-    let checks = updates::checks(&s);
+    let mut checks = updates::checks(&s);
     updates_state().update(|u| u.checking = true);
     let token = std::env::var("GITHUB_TOKEN").ok();
     let hub = places().hub;
     spawn_app(async move {
+        let checks = blocking(move || {
+            updates::fill_local(&mut checks);
+            checks
+        })
+        .await
+        .unwrap_or_default();
         let mut found = Vec::new();
         let mut errors = Vec::new();
         for check in checks {
@@ -525,8 +531,11 @@ pub fn check_updates() {
                 request = request.header("Authorization", format!("Bearer {token}"));
             }
             match fetch(request).await {
-                Ok(r) if r.ok() => match updates::parse_compare(&check, &r.text()) {
-                    Ok(mut ups) => found.append(&mut ups),
+                Ok(r) if r.ok() => match updates::parse_tree(&check, &r.text()) {
+                    Ok(mut checked) => {
+                        found.append(&mut checked.updates);
+                        errors.append(&mut checked.missing);
+                    }
                     Err(e) => errors.push(format!("{}: {e}", check.repo)),
                 },
                 Ok(r) => errors.push(format!("{}: GitHub answered {}", check.repo, r.status())),
@@ -552,19 +561,23 @@ pub fn check_updates() {
     });
 }
 
-/// Updates one skill: keeps a copy to undo it, then runs its install command again.
+/// Updates (or reinstalls) one skill: keeps a copy to undo it, then runs its install command
+/// again.
 pub fn update(skill: &str) {
     let Some(s) = snapshot_now() else { return };
     let Some(source) = s.skill(skill).and_then(|k| k.source.clone()) else {
         notify(format!("{skill} has no source to update from."), Tone::Danger);
         return;
     };
+    // The version the last check found is the one the CLI installs. With none found, the
+    // folder hash is forgotten, and the next check compares the hub's copy.
+    let to = updates_state().with_untracked(|u| u.found.iter().find(|x| x.skill == skill).map(|x| x.to.clone()));
     let name = skill.to_owned();
     let name2 = name.clone();
     work(
         format!("update:{skill}"),
         move |p| {
-            let backup = ops::back_up(&p, &name, source.commit.clone()).map_err(|e| e.to_string())?;
+            let backup = ops::back_up(&p, &name, source.folder_hash.clone()).map_err(|e| e.to_string())?;
             let npx = npx(&p)?;
             let run = install::run(&npx, &install::install_args(&source.package, std::slice::from_ref(&name)), &p.hub)?;
             let report = install::parse_report(&run.stdout)?;
@@ -573,10 +586,11 @@ pub fn update(skill: &str) {
                 Some(r) => return Err(r.error.clone().unwrap_or_else(|| format!("Updating {name} failed."))),
                 None => return Err(format!("The CLI didn't update {name}.")),
             }
-            let to = core::scan::read_lock(&core::scan::hub_lock(&p.hub))
-                .get(&name)
-                .and_then(|s| s.commit.clone());
-            ops::note_update(&p, &backup, to).map_err(|e| e.to_string())?;
+            let mut now = core::scan::read_lock(&core::scan::hub_lock(&p.hub))
+                .remove(&name)
+                .unwrap_or(source);
+            now.folder_hash = to;
+            ops::note_update(&p, &backup, &name, &now).map_err(|e| e.to_string())?;
             Ok(())
         },
         move |_| {
@@ -738,11 +752,4 @@ pub fn history() -> Vec<HistoryEntry> {
 /// When updates were last checked (tracked).
 pub fn last_check() -> Option<u64> {
     config_state().with(|c| c.0.last_check)
-}
-
-/// Every update's files by skill, for the views that show what changed.
-pub fn changed_files(skill: &str) -> BTreeMap<String, (u32, u32)> {
-    update_for(skill)
-        .map(|u| u.files.iter().map(|f| (f.path.clone(), (f.additions, f.deletions))).collect())
-        .unwrap_or_default()
 }

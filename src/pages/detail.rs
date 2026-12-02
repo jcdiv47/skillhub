@@ -6,9 +6,9 @@ use nsh_base::{menu, text_view, theme};
 use nsh_core::prelude::*;
 
 use super::files;
-use crate::core::{self, HubSkill, files as core_files, frontmatter, short};
+use crate::core::{self, HubSkill, files as core_files, frontmatter};
 use crate::shell::{BAR, day};
-use crate::store::{self, Page};
+use crate::store;
 use crate::ui::{self, ChipState, Icon, Tone, Type, Variant, icon, theme as t};
 
 /// The detail's sections.
@@ -345,29 +345,9 @@ fn update_notice(name: SharedString) -> impl IntoElement {
                     .flex_1()
                     .min_w(px(0.0))
                     .gap_0p5()
-                    .child(
-                        text(move || match up.get() {
-                            Some(u) => format!(
-                                "Update available, {} file{} changed",
-                                u.files.len(),
-                                if u.files.len() == 1 { "" } else { "s" }
-                            )
-                            .into(),
-                            None => SharedString::default(),
-                        })
-                        .body()
-                        .medium(),
-                    )
-                    .child(
-                        text(move || match up.get() {
-                            Some(u) => format!("{} → {}. Links stay as they are.", short(&u.from), short(&u.to)).into(),
-                            None => SharedString::default(),
-                        })
-                        .small()
-                        .muted(),
-                    ),
+                    .child(text("Update available").body().medium())
+                    .child(text("A newer version is on GitHub. Links stay as they are.").small().muted()),
             )
-            .child(ui::button(Variant::Ghost, ui::Size::Md, None, "Review changes…", || store::go(Page::Updates)))
             .child(
                 ui::button(
                     Variant::Primary,
@@ -498,6 +478,9 @@ fn source_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
             Some(src) if src.kind != "local" => {
                 let command = src.command(&k.name);
                 let copy_text = command.clone();
+                let name = k.name.clone();
+                let key = format!("update:{name}");
+                let busy = computed(move || store::busy(&key));
                 view()
                     .gap_2()
                     .child(section_title("Source", "Updating runs this again in the hub"))
@@ -517,7 +500,17 @@ fn source_section(skill: Memo<Option<HubSkill>>) -> impl IntoElement {
                             .child(text(command).small().mono().flex_1().number_of_lines(1).selectable(true))
                             .child(ui::icon_button(Icon::Copy, ui::Size::Sm, "Copy command", move || {
                                 store::copy(copy_text.clone(), "the command")
-                            })),
+                            }))
+                            .child(
+                                ui::button(
+                                    Variant::Ghost,
+                                    ui::Size::Sm,
+                                    None,
+                                    move || SharedString::from(if busy.get() { "Reinstalling…" } else { "Reinstall" }),
+                                    move || store::update(&name),
+                                )
+                                .disabled(busy),
+                            ),
                     )
                     .into_element()
             }

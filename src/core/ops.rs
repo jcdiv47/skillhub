@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::config::{Config, HISTORY, HistoryEntry, Record, RecordSource};
 use super::scan::hub_lock;
-use super::{Entry, EntryState, Places, Snapshot, now_ms};
+use super::{Entry, EntryState, Places, Snapshot, Source, now_ms};
 
 fn err(msg: impl Into<String>) -> io::Error {
     io::Error::other(msg.into())
@@ -250,17 +250,19 @@ pub fn back_up(places: &Places, skill: &str, from: Option<String>) -> io::Result
     Ok(backup)
 }
 
-/// Notes the commit an update reached, on its history entry.
-pub fn note_update(places: &Places, backup: &Path, to: Option<String>) -> io::Result<()> {
+/// Notes the version an update reached: on its history entry, and as the skill's source, so
+/// the next check compares with its folder hash.
+pub fn note_update(places: &Places, backup: &Path, skill: &str, source: &Source) -> io::Result<()> {
     Config::edit(&places.hub, |c| {
         if let Some(h) = c.history.iter_mut().find(|h| h.backup == backup) {
-            h.to = to;
+            h.to = source.folder_hash.clone();
         }
+        c.skills.entry(skill.to_owned()).or_default().source = Some(RecordSource::from(source));
     })
 }
 
-/// Puts a skill back as it was before an update, its lock entry too, so the lock names the
-/// commit the folder holds and the update is offered again.
+/// Puts a skill back as it was before an update, its lock entry and folder hash too, so they
+/// name the version the folder holds and the update is offered again.
 pub fn undo(places: &Places, backup: &Path) -> io::Result<()> {
     let config = Config::load(&places.hub);
     let Some(entry) = config.history.iter().find(|h| h.backup == backup) else {
@@ -275,7 +277,13 @@ pub fn undo(places: &Places, backup: &Path) -> io::Result<()> {
     }
     fs::rename(&staged, &dir)?;
     set_lock_entry(&places.hub, &entry.skill, entry.lock.clone())?;
-    Config::edit(&places.hub, |c| c.history.retain(|h| h.backup != backup))?;
+    let (skill, from) = (entry.skill.clone(), entry.from.clone());
+    Config::edit(&places.hub, |c| {
+        c.history.retain(|h| h.backup != backup);
+        if let Some(source) = c.skills.get_mut(&skill).and_then(|r| r.source.as_mut()) {
+            source.folder_hash = from;
+        }
+    })?;
     let _ = fs::remove_dir_all(backup);
     Ok(())
 }

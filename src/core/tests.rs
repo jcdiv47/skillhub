@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::install::{self, Request};
-use super::updates::{self, Check, Update};
+use super::updates::{self, Check, Item, Update};
 use super::*;
 
 /// A fresh folder under the system's temporary folder, removed when dropped.
@@ -177,7 +177,7 @@ fn repairs_a_broken_link_to_the_hubs_skill() {
 }
 
 #[test]
-fn undo_puts_back_the_copy_kept_before_an_update_and_its_lock_entry() {
+fn undo_puts_back_the_copy_kept_before_an_update_its_lock_entry_and_folder_hash() {
     let t = Temp::new("undo");
     let p = places(&t);
     let lock = |commit: &str| {
@@ -187,16 +187,19 @@ fn undo_puts_back_the_copy_kept_before_an_update_and_its_lock_entry() {
     };
     skill(&p.store(), "tdd", "Before.");
     fs::write(p.hub.join("skills-lock.json"), lock("aaa")).unwrap();
-    let backup = ops::back_up(&p, "tdd", Some("aaa".into())).unwrap();
-    // The CLI replaces the folder and moves the lock to the newer commit.
+    let before = scan(&p).skill("tdd").unwrap().source.clone().unwrap();
+    assert_eq!(before.folder_hash, None);
+    let backup = ops::back_up(&p, "tdd", None).unwrap();
+    // The CLI replaces the folder and its lock entry; the app records the version reached.
     skill(&p.store(), "tdd", "After.");
     fs::write(p.hub.join("skills-lock.json"), lock("bbb")).unwrap();
+    let reached = Source { folder_hash: Some("bbb".into()), ..before };
+    ops::note_update(&p, &backup, "tdd", &reached).unwrap();
     let found = vec![Update {
         skill: "tdd".into(),
         repo: "o/r".into(),
-        from: "aaa".into(),
+        from: None,
         to: "bbb".into(),
-        files: Vec::new(),
     }];
     assert!(updates::still_pending(found.clone(), &scan(&p)).is_empty());
 
@@ -205,6 +208,7 @@ fn undo_puts_back_the_copy_kept_before_an_update_and_its_lock_entry() {
     let tdd = s.skill("tdd").unwrap();
     assert_eq!(tdd.description, "Before.");
     assert_eq!(tdd.source.as_ref().unwrap().commit.as_deref(), Some("aaa"));
+    assert_eq!(tdd.source.as_ref().unwrap().folder_hash, None);
     // The last check's update applies again; the rest of the lock is as the CLI left it.
     assert_eq!(updates::still_pending(found, &s).len(), 1);
     let text = fs::read_to_string(p.hub.join("skills-lock.json")).unwrap();
@@ -214,23 +218,95 @@ fn undo_puts_back_the_copy_kept_before_an_update_and_its_lock_entry() {
 }
 
 #[test]
-fn reads_githubs_comparison_for_the_skills_folder() {
+fn an_adopted_skill_takes_its_folder_hash_from_the_global_lock() {
+    let t = Temp::new("hash");
+    let p = places(&t);
+    let tree = "474a27d46efb1eff9724a29ae1edc9cd8a75d911";
+    fs::create_dir_all(p.home.join(".agents")).unwrap();
+    fs::write(
+        p.home.join(".agents/.skill-lock.json"),
+        format!(
+            r#"{{"version":3,"skills":{{"tdd":{{"source":"o/r","sourceType":"github","skillPath":"skills/tdd/SKILL.md","skillFolderHash":"{tree}"}},"else":{{"source":"x/y","sourceType":"github","skillPath":"else/SKILL.md","skillFolderHash":"{tree}"}}}}}}"#
+        ),
+    )
+    .unwrap();
+    // The hub's own lock has only the CLI's hash of the files, which GitHub doesn't know.
+    fs::create_dir_all(&p.hub).unwrap();
+    fs::write(
+        p.hub.join("skills-lock.json"),
+        r#"{"version":2,"skills":{"else":{"source":"a/b","sourceType":"github","skillPath":"else/SKILL.md","computedHash":"6d838b246d0e35d0b53f4f23f98ba7a1dd561937e64f7d0c7553b0928e376c3e"}}}"#,
+    )
+    .unwrap();
+    skill(&p.store(), "tdd", "x");
+    skill(&p.store(), "else", "x");
+    Config::edit(&p.hub, |c| {
+        c.skills.entry("tdd".into()).or_default().source = Some(config::RecordSource {
+            package: "o/r".into(),
+            kind: "github".into(),
+            skill_path: Some("skills/tdd/SKILL.md".into()),
+            ..Default::default()
+        });
+    })
+    .unwrap();
+    let s = scan(&p);
+    let hash = |n: &str| s.skill(n).unwrap().source.as_ref().unwrap().folder_hash.clone();
+    assert_eq!(hash("tdd").as_deref(), Some(tree));
+    // Another package's skill of the same name doesn't lend it its hash.
+    assert_eq!(hash("else"), None);
+}
+
+#[test]
+fn reads_githubs_tree_for_each_skills_folder() {
+    let item = |name: &str, dir: &str, hash: &str| Item {
+        name: name.into(),
+        dir: dir.into(),
+        hash: Some(hash.into()),
+        path: PathBuf::new(),
+    };
     let check = Check {
         repo: "o/r".into(),
-        commit: "aaa".into(),
-        skills: vec![("tdd".into(), "skills/tdd".into()), ("other".into(), "skills/other".into())],
+        git_ref: None,
+        skills: vec![
+            item("tdd", "skills/tdd", "t1"),
+            item("same", "skills/same", "s1"),
+            item("gone", "skills/gone", "g1"),
+            item("root", "", "r0"),
+        ],
     };
-    let body = r#"{"commits":[{"sha":"bbb"},{"sha":"ccc"}],"files":[
-        {"filename":"skills/tdd/SKILL.md","additions":9,"deletions":4,"patch":"@@ -1 +1 @@"},
-        {"filename":"skills/tdd/scripts/watch.sh","additions":5,"deletions":2},
-        {"filename":"README.md","additions":1,"deletions":0}]}"#;
-    let ups = updates::parse_compare(&check, body).unwrap();
-    assert_eq!(ups.len(), 1);
-    assert_eq!(ups[0].to, "ccc");
-    assert_eq!(ups[0].files.len(), 2);
-    assert_eq!((ups[0].additions(), ups[0].deletions()), (14, 6));
-    assert_eq!(ups[0].files[1].path, "scripts/watch.sh");
-    assert!(updates::parse_compare(&check, r#"{"message":"Not Found"}"#).is_err());
+    let body = r#"{"sha":"r1","truncated":false,"tree":[
+        {"path":"skills","type":"tree","sha":"x"},
+        {"path":"skills/tdd","type":"tree","sha":"t2"},
+        {"path":"skills/tdd/SKILL.md","type":"blob","sha":"b"},
+        {"path":"skills/same","type":"tree","sha":"s1"}]}"#;
+    let checked = updates::parse_tree(&check, body).unwrap();
+    let got: Vec<(&str, &str)> = checked.updates.iter().map(|u| (u.skill.as_str(), u.to.as_str())).collect();
+    assert_eq!(got, [("tdd", "t2"), ("root", "r1")]);
+    assert_eq!(checked.updates[0].from.as_deref(), Some("t1"));
+    assert_eq!(checked.missing.len(), 1);
+    assert!(checked.missing[0].starts_with("gone:"));
+    assert!(updates::parse_tree(&check, r#"{"message":"Not Found"}"#).is_err());
+    assert_eq!(check.url(), "https://api.github.com/repos/o/r/git/trees/HEAD?recursive=1");
+}
+
+#[test]
+fn hashes_a_folder_as_git_does() {
+    let t = Temp::new("tree");
+    let s = t.0.join("s");
+    fs::create_dir_all(s.join("scripts")).unwrap();
+    fs::create_dir_all(s.join("empty")).unwrap();
+    fs::create_dir_all(s.join("b")).unwrap();
+    fs::write(s.join("SKILL.md"), "x\n").unwrap();
+    fs::write(s.join("scripts/run.sh"), "echo\n").unwrap();
+    fs::write(s.join("b.md"), "a").unwrap();
+    fs::write(s.join("b/c.md"), "b").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(s.join("scripts/run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    // `git rev-parse HEAD:s` for the same files.
+    assert_eq!(
+        updates::tree_hash(&s).unwrap().as_deref(),
+        Some("b001d13a159d3f9a6a3c40d2e1c8b17026cd4094")
+    );
+    assert_eq!(updates::tree_hash(&s.join("empty")).unwrap(), None);
 }
 
 #[test]
