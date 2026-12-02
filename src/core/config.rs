@@ -93,7 +93,7 @@ pub struct HistoryEntry {
 }
 
 /// How many updates are kept for undoing.
-pub const HISTORY: usize = 10;
+pub const HISTORY: usize = 30;
 
 impl Config {
     fn path(hub: &Path) -> PathBuf {
