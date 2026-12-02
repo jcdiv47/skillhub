@@ -330,8 +330,9 @@ pub struct Places {
 }
 
 impl Places {
-    /// `SKILLHUB_HOME` and `SKILLHUB_STORE` when set; else the home folder, and `store/` in the
-    /// app's own directory.
+    /// `SKILLHUB_HOME` and `SKILLHUB_STORE` when set; else the home folder, and the hub the app
+    /// was built with: `SKILLHUB_STORE` at build time (an installed app can't take it from the
+    /// environment, and its source folder may be gone), or `store/` in the app's own directory.
     pub fn from_env() -> Self {
         let home = std::env::var_os("SKILLHUB_HOME")
             .or_else(|| std::env::var_os("HOME"))
@@ -339,6 +340,7 @@ impl Places {
             .unwrap_or_else(|| PathBuf::from("/"));
         let hub = std::env::var_os("SKILLHUB_STORE")
             .map(PathBuf::from)
+            .or_else(|| option_env!("SKILLHUB_STORE").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("store"));
         Self { home, hub }
     }

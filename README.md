@@ -41,6 +41,14 @@ cargo test --test flows -- --ignored   # also runs the real `npx skills add`
 nsh package --target macos  # SkillHub.app
 ```
 
+The hub's folder is built into the app: `store/` in the directory it was built from, or
+`SKILLHUB_STORE` at build time. Building from a checkout you may delete, give it one that stays:
+
+```sh
+SKILLHUB_STORE=~/Code/skillhub/store nsh package --target macos -o build
+ditto build/SkillHub.app /Applications/SkillHub.app
+```
+
 - `src/core` is the hub without UI: scanning, links, adopting, the CLI and GitHub's
   comparison. It is plain Rust, tested as such.
 - `src/store.rs` holds the app's state and commands.
