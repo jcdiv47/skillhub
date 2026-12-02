@@ -244,3 +244,25 @@ fn lists_skill_md_first_then_folders() {
     let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
     assert_eq!(rels, ["SKILL.md", "scripts", "scripts/run.sh", "a.md"]);
 }
+
+#[test]
+fn a_skill_that_left_the_hub_leaves_no_source_behind() {
+    let t = Temp::new("forget");
+    let p = places(&t);
+    fs::create_dir_all(&p.hub).unwrap();
+    fs::write(
+        p.hub.join("skills-lock.json"),
+        r#"{"version":2,"skills":{"tdd":{"source":"o/r","commit":"aaa"},"other":{"source":"o/r","commit":"zzz"}}}"#,
+    )
+    .unwrap();
+    Config::edit(&p.hub, |c| {
+        c.skills.entry("tdd".into()).or_default().installed_at = Some(1);
+    })
+    .unwrap();
+    ops::forget(&p, "tdd").unwrap();
+    // A local skill of the same name, adopted later, has no source.
+    skill(&p.store(), "tdd", "Mine.");
+    assert!(scan(&p).skill("tdd").unwrap().source.is_none());
+    assert!(!Config::load(&p.hub).skills.contains_key("tdd"));
+    assert!(fs::read_to_string(p.hub.join("skills-lock.json")).unwrap().contains("other"));
+}

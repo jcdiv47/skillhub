@@ -203,6 +203,15 @@ fn set_lock_entry(hub: &Path, skill: &str, entry: Option<serde_json::Value>) -> 
     fs::write(&path, text)
 }
 
+/// Forgets a skill that left the hub: its record and its lock entry, so a later skill of the
+/// same name doesn't take its source.
+pub fn forget(places: &Places, skill: &str) -> io::Result<()> {
+    set_lock_entry(&places.hub, skill, None)?;
+    Config::edit(&places.hub, |c| {
+        c.skills.remove(skill);
+    })
+}
+
 /// Remembers a skill just installed.
 pub fn record_install(places: &Places, names: &[String]) -> io::Result<()> {
     let now = now_ms();

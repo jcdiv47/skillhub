@@ -3,11 +3,11 @@
 Install agent skills once, in one place, and link them into the folders your agents read.
 A desktop app built with [Native Shell](https://nsh.dev) (NSH), in Rust.
 
-- **One copy of each skill.** The hub is `store/` in this directory. Skills are installed
-  there with the `skills` CLI, run as if the hub were a project:
+- **One copy of each skill.** The hub is `~/.skillhub` (or `$SKILLHUB_HOME`). Skills are
+  installed there with the `skills` CLI, run as if the hub were a project:
   `npx skills add <package> --skill <name> -a codex -y`. Each skill lands in
-  `store/.agents/skills/<name>`, and the CLI records its source and commit in
-  `store/skills-lock.json`.
+  `~/.skillhub/.agents/skills/<name>`, and the CLI records its source and commit in
+  `~/.skillhub/skills-lock.json`. SkillHub's own settings are in `~/.skillhub/skillhub.json`.
 - **Updates use the same command.** Running it again in the hub is the update. SkillHub
   asks GitHub what changed since the recorded commit and shows the diff. It keeps a copy
   of the skill before each update so you can undo it.
@@ -41,11 +41,10 @@ cargo test --test flows -- --ignored   # also runs the real `npx skills add`
 nsh package --target macos  # SkillHub.app
 ```
 
-The hub's folder is built into the app: `store/` in the directory it was built from, or
-`SKILLHUB_STORE` at build time. Building from a checkout you may delete, give it one that stays:
+To install it:
 
 ```sh
-SKILLHUB_STORE=~/Code/skillhub/store nsh package --target macos -o build
+nsh package --target macos -o build
 ditto build/SkillHub.app /Applications/SkillHub.app
 ```
 
@@ -60,6 +59,6 @@ ditto build/SkillHub.app /Applications/SkillHub.app
 To try it without touching your own skills, point it somewhere else:
 
 ```sh
-SKILLHUB_HOME=/tmp/fx/home SKILLHUB_STORE=/tmp/fx/hub nsh run
+SKILLHUB_USER_HOME=/tmp/fx/home nsh run  # its hub is /tmp/fx/home/.skillhub
 SKILLHUB_PAGE=matrix nsh run      # open on a page: updates, matrix, files, add, palette, target:<id>
 ```

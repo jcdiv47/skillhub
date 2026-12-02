@@ -23,9 +23,9 @@ fn native(registry: &mut Registry) {
 
 #[derive(Clone, PartialEq, Props)]
 pub struct AppProps {
-    /// The home folder to read agents' folders from; `SKILLHUB_HOME` or `HOME` without it.
+    /// The home folder to read agents' folders from; `SKILLHUB_USER_HOME` or `HOME` without it.
     pub home: Prop<Option<SharedString>>,
-    /// The hub's folder; `SKILLHUB_STORE` or `store/` in the app's directory without it.
+    /// The hub's folder; `SKILLHUB_HOME` or `.skillhub` in the home folder without it.
     pub hub: Prop<Option<SharedString>>,
 }
 

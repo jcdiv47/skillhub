@@ -641,10 +641,18 @@ pub fn remove_skill(name: &str) {
         }
         match move_to_trash(skill.dir.clone()).await {
             Ok(_) => {
+                let (p, n) = (places(), name.clone());
+                let forgot = blocking(move || ops::forget(&p, &n).map_err(|e| e.to_string())).await;
                 if selected_skill().as_deref() == Some(&name) {
                     select_skill(None);
                 }
-                notify(format!("Moved {name} to the Trash."), Tone::Primary);
+                match forgot.map_err(|e| e.to_string()).and_then(|r| r) {
+                    Ok(()) => notify(format!("Moved {name} to the Trash."), Tone::Primary),
+                    Err(e) => notify(
+                        format!("Moved {name} to the Trash, but its source is still recorded: {e}"),
+                        Tone::Warning,
+                    ),
+                }
             }
             Err(e) => notify(format!("Couldn't move {name} to the Trash: {e}"), Tone::Danger),
         }

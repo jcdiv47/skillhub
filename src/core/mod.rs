@@ -2,7 +2,7 @@
 //! the changes on disk the app makes. Nothing here knows NSH, so `cargo test` covers it as plain
 //! Rust.
 //!
-//! The hub is one folder (by default `store/` in the app's own directory). The `skills` CLI
+//! The hub is one folder (by default `~/.skillhub`). The `skills` CLI
 //! installs into it as into a project: each skill is `<hub>/.agents/skills/<name>`, and its
 //! source and commit go to `<hub>/skills-lock.json`. The app links those folders into the
 //! folders agents read ([`Target`]s): the global ones in the home folder, and each project's.
@@ -330,18 +330,16 @@ pub struct Places {
 }
 
 impl Places {
-    /// `SKILLHUB_HOME` and `SKILLHUB_STORE` when set; else the home folder, and the hub the app
-    /// was built with: `SKILLHUB_STORE` at build time (an installed app can't take it from the
-    /// environment, and its source folder may be gone), or `store/` in the app's own directory.
+    /// The hub is `SKILLHUB_HOME`, or `.skillhub` in the home folder; the home folder is
+    /// `SKILLHUB_USER_HOME` (a test's), or `HOME`. A test's home gets its own hub too.
     pub fn from_env() -> Self {
-        let home = std::env::var_os("SKILLHUB_HOME")
+        let home = std::env::var_os("SKILLHUB_USER_HOME")
             .or_else(|| std::env::var_os("HOME"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"));
-        let hub = std::env::var_os("SKILLHUB_STORE")
+        let hub = std::env::var_os("SKILLHUB_HOME")
             .map(PathBuf::from)
-            .or_else(|| option_env!("SKILLHUB_STORE").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("store"));
+            .unwrap_or_else(|| home.join(".skillhub"));
         Self { home, hub }
     }
 
